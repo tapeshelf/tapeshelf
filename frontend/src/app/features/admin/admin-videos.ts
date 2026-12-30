@@ -11,7 +11,6 @@ import {
   type Visibility,
   adminVideosList,
 } from '../../api';
-import { RowSelection } from '../../shared/selection/row-selection';
 import { AppDatePipe } from '../../shared/pipes/app-date.pipe';
 import { BytesPipe } from '../../shared/pipes/bytes.pipe';
 import { DurationPipe } from '../../shared/pipes/duration.pipe';
@@ -28,10 +27,10 @@ import {
   TD,
   TD_BOX,
   TH,
-  apiMessage,
   toneOf,
   type RowsMode,
-  fetchRows,
+  ADMIN_CHECKS,
+  AdminRows,
 } from './admin-ui';
 import { AdminVideoActions, AdminVideoActionsComponent } from './video-actions';
 import { FormsModule } from '@angular/forms';
@@ -66,6 +65,7 @@ interface Filters {
     SpinnerComponent,
     AdminBadgeComponent,
     AdminMoreComponent,
+    ...ADMIN_CHECKS,
     AdminSelectionBarComponent,
     AdminVideoActionsComponent,
     ButtonDirective,
@@ -134,12 +134,12 @@ interface Filters {
       </app-select>
     </div>
 
-    @if (error(); as message) {
+    @if (rows.error(); as message) {
       <app-alert kind="error">{{ message }}</app-alert>
-    } @else if (!loaded()) {
+    } @else if (!rows.loaded()) {
       <div class="flex justify-center py-10 text-muted"><app-spinner /></div>
     } @else {
-      <app-admin-selection-bar [count]="sel.count()" (clear)="sel.clear()">
+      <app-admin-selection-bar [sel]="sel" [videos]="true">
         <button
           type="button"
           appButton
@@ -157,15 +157,7 @@ interface Filters {
           <thead>
             <tr>
               <th [class]="th" class="w-10">
-                <input
-                  type="checkbox"
-                  [checked]="sel.all()"
-                  [indeterminate]="sel.some()"
-                  [disabled]="items().length === 0"
-                  (change)="sel.toggleAll($any($event.target).checked)"
-                  [attr.aria-label]="'admin.bulk.selectAll' | transloco"
-                  data-testid="select-all"
-                />
+                <app-admin-select-all [sel]="sel" />
               </th>
               <th [class]="th">{{ 'admin.videos.video' | transloco }}</th>
               <th [class]="th">{{ 'admin.videos.authorCol' | transloco }}</th>
@@ -177,22 +169,10 @@ interface Filters {
             </tr>
           </thead>
           <tbody>
-            @for (v of items(); track v.id) {
-              <tr
-                [class.hover:bg-surface-2]="!sel.has(v.id)"
-                [class.bg-accent-soft]="sel.has(v.id)"
-                (click)="sel.row(v.id, $event)"
-                (mousedown)="sel.mousedown($event)"
-                data-testid="admin-video-row"
-              >
+            @for (v of rows.visible(); track v.id) {
+              <tr [appAdminRow]="sel" [rowId]="v.id" data-testid="admin-video-row">
                 <td [class]="tdBox">
-                  <input
-                    type="checkbox"
-                    [checked]="sel.has(v.id)"
-                    (click)="sel.box(v.id, $event)"
-                    [attr.aria-label]="v.title"
-                    data-testid="row-select"
-                  />
+                  <app-admin-check [sel]="sel" [id]="v.id" [label]="v.title" />
                 </td>
                 <td [class]="td">
                   <a [routerLink]="[v.id]" class="flex items-center gap-3">
@@ -270,7 +250,7 @@ interface Filters {
           </tbody>
         </table>
       </div>
-      <app-admin-more [total]="total()" [count]="items().length" [load]="more" />
+      <app-admin-more [total]="rows.total()" [count]="rows.visible().length" [load]="more" />
     }
   `,
 })
@@ -292,14 +272,13 @@ export class AdminVideosPage {
     scope: 'live',
     sort: 'created',
   });
-  protected readonly items = signal<AdminVideoRowDto[]>([]);
-  protected readonly total = signal(0);
-  protected readonly loaded = signal(false);
-  protected readonly error = signal<string | null>(null);
+  protected readonly rows = new AdminRows<AdminVideoRowDto>(this.t, () =>
+    this.load(this.filters(), 'all'),
+  );
+  protected readonly sel = this.rows.selection;
   protected readonly busy = signal(false);
   /** Ticked rows: the bar above acts on all of them. */
-  protected readonly sel = new RowSelection(() => this.items().map((v) => v.id));
-  private readonly picked = computed(() => this.items().filter((v) => this.sel.has(v.id)));
+  private readonly picked = computed(() => this.rows.items().filter((v) => this.sel.has(v.id)));
   private readonly actions = inject(AdminVideoActions);
   protected readonly tdBox = TD_BOX;
   protected readonly tone = toneOf;
@@ -351,28 +330,17 @@ export class AdminVideosPage {
   }
 
   private async load(f: Filters, mode: RowsMode): Promise<void> {
-    if (mode !== 'more') this.error.set(null);
-    try {
-      const page = await fetchRows(mode, this.items(), (offset, limit) =>
-        this.api.invoke(adminVideosList, {
-          q: f.q || undefined,
-          author: f.author.replace(/^@/, '') || undefined,
-          status: f.status || undefined,
-          visibility: f.visibility || undefined,
-          scope: f.scope,
-          sort: f.sort,
-          offset,
-          limit,
-        }),
-      );
-      if (f !== this.filters()) return;
-      this.items.set(page.items);
-      this.total.set(page.total);
-      this.sel.prune();
-      this.loaded.set(true);
-    } catch (e) {
-      if (mode === 'more') throw e;
-      if (f === this.filters()) this.error.set(apiMessage(e, this.t));
-    }
+    await this.rows.load(mode, (offset, limit) =>
+      this.api.invoke(adminVideosList, {
+        q: f.q || undefined,
+        author: f.author.replace(/^@/, '') || undefined,
+        status: f.status || undefined,
+        visibility: f.visibility || undefined,
+        scope: f.scope,
+        sort: f.sort,
+        offset,
+        limit,
+      }),
+    );
   }
 }

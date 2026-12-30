@@ -848,6 +848,7 @@ export class VideoPage {
    * Taken once per video: a panel opened over the page (messages, the bell) is a navigation without
    * that state, and the page used to switch to another holder's copy and restart the player.
    */
+  private readonly fromStack = signal(false);
   private readonly holderHint = signal<string | null>(null);
   private readonly target = resource({
     params: () => ({ code: this.ref(), asGuest: this.preview.active() }),
@@ -976,10 +977,11 @@ export class VideoPage {
   protected readonly seed = computed(() => hashString(this.videoId()));
   /**
    * Back always leads to the shelf of whoever has this video on it: the page it
-   * was opened from, or the author's when it was opened by a link — never back into an open stack.
+   * was opened from, or the author's when it was opened by a link.
    */
   protected readonly backLabel = computed(() => {
     this.language.loaded();
+    if (this.returnsToStack()) return this.t.translate('video.backToStack');
     // A shelf seen through an anonymous link names nobody.
     return isAnonymous(this.shelfOwner())
       ? this.t.translate('video.backToShelfAnonymous')
@@ -992,11 +994,11 @@ export class VideoPage {
   constructor() {
     effect(() => {
       this.ref();
-      untracked(() =>
-        this.holderHint.set(
-          holderOf(this.router.lastSuccessfulNavigation()?.extras.state ?? history.state),
-        ),
-      );
+      untracked(() => {
+        const state = this.router.lastSuccessfulNavigation()?.extras.state ?? history.state;
+        this.holderHint.set(holderOf(state));
+        this.fromStack.set(state?.['fromStack'] === true);
+      });
     });
     inject(PageTitle).track(() => (this.page.hasValue() ? this.page.value().video.title : null));
     // A code typed in capitals still works; the address bar shows it the way links write it.
@@ -1004,7 +1006,7 @@ export class VideoPage {
       if (this.code() !== this.ref())
         void this.router.navigate(videoLink(this.ref()), {
           replaceUrl: true,
-          state: videoState(this.holderHint()),
+          state: videoState(this.holderHint(), this.fromStack()),
         });
     });
   }
@@ -1018,27 +1020,32 @@ export class VideoPage {
     });
   }
 
-  /**
-   * Back to the holder's shelf. When the viewer came from it, with its folder or category in
-   * the address, step back: the shelf opens as it was. From its stack window, go to the shelf
-   * with the same folder but without the window; from anywhere else, to the shelf itself.
-   */
-  protected back(): void {
-    const shelf = this.router.serializeUrl(
-      this.router.createUrlTree(profileLink(this.shelfOwner())),
-    );
+  private readonly shelfUrl = computed(() =>
+    this.router.serializeUrl(this.router.createUrlTree(profileLink(this.shelfOwner()))),
+  );
+
+  private readonly previousShelf = computed(() => {
     const previous = this.history.previous();
-    const came = previous ? this.router.parseUrl(previous) : null;
-    if (!came || this.router.serializeUrl(new UrlTree(came.root)) !== shelf) {
-      void this.router.navigateByUrl(shelf);
-      return;
-    }
-    const { stack, ...query } = came.queryParams;
-    if (stack === undefined) this.location.back();
-    else
-      void this.router.navigateByUrl(
-        this.router.createUrlTree(profileLink(this.shelfOwner()), { queryParams: query }),
-      );
+    if (!previous) return null;
+    const url = this.router.parseUrl(previous);
+    return this.router.serializeUrl(new UrlTree(url.root)) === this.shelfUrl() ? url : null;
+  });
+
+  // Refresh clears the in-memory history. The entry still knows whether the previous
+  // one is a stack, without adding the stack or the holder to the shared video URL.
+  private readonly returnsToStack = computed(
+    () =>
+      !!this.previousShelf()?.queryParams['stack'] ||
+      (!this.history.previous() &&
+        this.fromStack() &&
+        this.holderHint() === this.shelfOwner() &&
+        history.length > 1),
+  );
+
+  /** Restore the original shelf entry, including its open stack, folder and filters. */
+  protected back(): void {
+    if (this.previousShelf() || this.returnsToStack()) this.location.back();
+    else void this.router.navigateByUrl(this.shelfUrl());
   }
 
   /** Esc leaves the video, unless it closes something else first (a dialog, a menu, a field). */

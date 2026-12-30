@@ -3,7 +3,6 @@ import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 
 import { Api, type AdminVideoRowDto, adminVideosList } from '../../api';
-import { RowSelection } from '../../shared/selection/row-selection';
 import { AppDatePipe } from '../../shared/pipes/app-date.pipe';
 import { BytesPipe } from '../../shared/pipes/bytes.pipe';
 import { DurationPipe } from '../../shared/pipes/duration.pipe';
@@ -19,10 +18,10 @@ import {
   TD,
   TD_BOX,
   TH,
-  apiMessage,
   toneOf,
   type RowsMode,
-  fetchRows,
+  ADMIN_CHECKS,
+  AdminRows,
 } from './admin-ui';
 import { AdminVideoActions, AdminVideoActionsComponent } from './video-actions';
 
@@ -45,6 +44,7 @@ const LIMIT = 20;
     SpinnerComponent,
     AdminBadgeComponent,
     AdminMoreComponent,
+    ...ADMIN_CHECKS,
     AdminSelectionBarComponent,
     AdminVideoActionsComponent,
     ButtonDirective,
@@ -52,18 +52,18 @@ const LIMIT = 20;
   template: `
     <h3 class="mt-8 mb-3 text-lg font-semibold">
       {{ 'admin.users.videosTitle' | transloco }}
-      @if (total()) {
-        <span class="ml-1 font-mono text-sm font-normal text-muted">{{ total() }}</span>
+      @if (rows.total()) {
+        <span class="ml-1 font-mono text-sm font-normal text-muted">{{ rows.total() }}</span>
       }
     </h3>
-    @if (error(); as message) {
+    @if (rows.error(); as message) {
       <app-alert kind="error">{{ message }}</app-alert>
-    } @else if (!loaded()) {
+    } @else if (!rows.loaded()) {
       <div class="flex justify-center py-6 text-muted"><app-spinner /></div>
-    } @else if (items().length === 0) {
+    } @else if (rows.items().length === 0) {
       <p class="text-sm text-muted">{{ 'admin.nothing' | transloco }}</p>
     } @else {
-      <app-admin-selection-bar [count]="sel.count()" (clear)="sel.clear()">
+      <app-admin-selection-bar [sel]="sel" [videos]="true">
         <button
           type="button"
           appButton
@@ -81,14 +81,7 @@ const LIMIT = 20;
           <thead>
             <tr>
               <th [class]="th" class="w-10">
-                <input
-                  type="checkbox"
-                  [checked]="sel.all()"
-                  [indeterminate]="sel.some()"
-                  (change)="sel.toggleAll($any($event.target).checked)"
-                  [attr.aria-label]="'admin.bulk.selectAll' | transloco"
-                  data-testid="select-all"
-                />
+                <app-admin-select-all [sel]="sel" />
               </th>
               <th [class]="th">{{ 'admin.videos.video' | transloco }}</th>
               <th [class]="th">{{ 'admin.videos.status' | transloco }}</th>
@@ -98,22 +91,10 @@ const LIMIT = 20;
             </tr>
           </thead>
           <tbody>
-            @for (v of items(); track v.id) {
-              <tr
-                [class.hover:bg-surface-2]="!sel.has(v.id)"
-                [class.bg-accent-soft]="sel.has(v.id)"
-                (click)="sel.row(v.id, $event)"
-                (mousedown)="sel.mousedown($event)"
-                data-testid="admin-user-video"
-              >
+            @for (v of rows.visible(); track v.id) {
+              <tr [appAdminRow]="sel" [rowId]="v.id" data-testid="admin-user-video">
                 <td [class]="tdBox">
-                  <input
-                    type="checkbox"
-                    [checked]="sel.has(v.id)"
-                    (click)="sel.box(v.id, $event)"
-                    [attr.aria-label]="v.title"
-                    data-testid="row-select"
-                  />
+                  <app-admin-check [sel]="sel" [id]="v.id" [label]="v.title" />
                 </td>
                 <td [class]="td">
                   <a [routerLink]="['/admin/videos', v.id]" class="flex items-center gap-3">
@@ -178,7 +159,7 @@ const LIMIT = 20;
           </tbody>
         </table>
       </div>
-      <app-admin-more [total]="total()" [count]="items().length" [load]="more" />
+      <app-admin-more [total]="rows.total()" [count]="rows.visible().length" [load]="more" />
     }
   `,
 })
@@ -187,14 +168,13 @@ export class AdminUserVideosComponent {
   private readonly t = inject(TranslocoService);
 
   readonly username = input.required<string>();
-  protected readonly items = signal<AdminVideoRowDto[]>([]);
-  protected readonly total = signal(0);
-  protected readonly loaded = signal(false);
-  protected readonly error = signal<string | null>(null);
+  protected readonly rows = new AdminRows<AdminVideoRowDto>(this.t, () =>
+    this.load(this.username(), 'all'),
+  );
+  protected readonly sel = this.rows.selection;
   protected readonly busy = signal(false);
   /** Ticked rows: the bar above acts on all of them. */
-  protected readonly sel = new RowSelection(() => this.items().map((v) => v.id));
-  private readonly picked = computed(() => this.items().filter((v) => this.sel.has(v.id)));
+  private readonly picked = computed(() => this.rows.items().filter((v) => this.sel.has(v.id)));
   private readonly actions = inject(AdminVideoActions);
   protected readonly tdBox = TD_BOX;
   protected readonly tone = toneOf;
@@ -202,7 +182,6 @@ export class AdminUserVideosComponent {
   protected readonly table = TABLE;
   protected readonly th = TH;
   protected readonly td = TD;
-  private seq = 0;
 
   constructor() {
     effect(() => {
@@ -232,30 +211,17 @@ export class AdminUserVideosComponent {
   }
 
   private async load(author: string, mode: RowsMode): Promise<void> {
-    const seq = mode === 'more' ? this.seq : ++this.seq;
-    try {
-      const page = await fetchRows(
-        mode,
-        this.items(),
-        (offset, limit) =>
-          this.api.invoke(adminVideosList, {
-            author,
-            scope: 'all',
-            sort: 'created',
-            offset,
-            limit,
-          }),
-        LIMIT,
-      );
-      if (seq !== this.seq) return;
-      this.items.set(page.items);
-      this.total.set(page.total);
-      this.sel.prune();
-      this.error.set(null);
-      this.loaded.set(true);
-    } catch (e) {
-      if (mode === 'more') throw e;
-      if (seq === this.seq) this.error.set(apiMessage(e, this.t));
-    }
+    await this.rows.load(
+      mode,
+      (offset, limit) =>
+        this.api.invoke(adminVideosList, {
+          author,
+          scope: 'all',
+          sort: 'created',
+          offset,
+          limit,
+        }),
+      LIMIT,
+    );
   }
 }

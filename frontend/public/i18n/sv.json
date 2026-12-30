@@ -566,6 +566,7 @@
     "originalDescription": "Skaparens beskrivning",
     "editVideo": "Redigera video",
     "editVideoPro": "Redigera video · Pro",
+    "backToStack": "Tillbaka till stapeln",
     "backToShelfAnonymous": "Tillbaka till hyllan",
     "originalAnonymous": "Original: ”{{title}}” – {{author}}"
   },

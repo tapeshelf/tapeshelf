@@ -566,6 +566,7 @@
     "originalDescription": "Yükleyenin açıklaması",
     "editVideo": "Videoyu düzenle",
     "editVideoPro": "Videoyu düzenle · Pro",
+    "backToStack": "Yığına dön",
     "backToShelfAnonymous": "Rafa dön",
     "originalAnonymous": "Asıl adı: “{{title}}” — {{author}}"
   },

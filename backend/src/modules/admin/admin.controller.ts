@@ -37,12 +37,14 @@ import {
   DismissReportDto,
   ResolveReportDto,
 } from '../reports/reports.dto.js';
+import { AdminBulkService } from './admin-bulk.service.js';
 import { AdminOverviewService } from './admin-overview.service.js';
 import { AdminReportsService } from './admin-reports.service.js';
 import { AdminUsersService } from './admin-users.service.js';
 import { AdminVideosService } from './admin-videos.service.js';
 import {
   AdminAuditQueryDto,
+  AdminDeleteRowsDto,
   AdminDeleteUserDto,
   AdminBulkResultDto,
   AdminDeleteVideoDto,
@@ -76,9 +78,20 @@ import { SUPPORTED_LOCALES } from '../../common/i18n/i18n.js';
 @Controller('admin')
 export class AdminController {
   constructor(
+    private readonly bulk: AdminBulkService,
     private readonly overview: AdminOverviewService,
     private readonly exchange: ExchangeService,
   ) {}
+
+  @Post('bulk-delete')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: AdminBulkResultDto })
+  deleteRows(
+    @CurrentUser() admin: RequestUser,
+    @Body() dto: AdminDeleteRowsDto,
+  ): Promise<AdminBulkResultDto> {
+    return this.bulk.remove(admin.id, dto);
+  }
 
   @Get('dashboard')
   @ApiOkResponse({ type: DashboardDto })

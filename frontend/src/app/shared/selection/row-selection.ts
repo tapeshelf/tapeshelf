@@ -15,6 +15,7 @@ import {
  */
 export class RowSelection {
   private readonly state = signal<SelectionState>(EMPTY_SELECTION);
+  readonly eligible = computed(() => new Set(this.order()));
   readonly ids = computed(() => this.state().selected);
   readonly count = computed(() => this.state().selected.size);
   readonly all = computed(() => {
@@ -31,7 +32,6 @@ export class RowSelection {
 
   /** A click on the row's box. The box shows the state, not the browser's own toggle. */
   box(id: string, event: MouseEvent): void {
-    event.preventDefault();
     event.stopPropagation();
     this.tick(id, event.shiftKey);
   }
@@ -62,6 +62,7 @@ export class RowSelection {
   }
 
   private tick(id: string, shift: boolean): void {
+    if (!this.eligible().has(id)) return;
     this.state.update((s) => applyClick(s, this.order(), id, { ctrl: true, shift }));
   }
 }

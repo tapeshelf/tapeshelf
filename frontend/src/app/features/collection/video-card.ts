@@ -54,7 +54,7 @@ import { BylinePipe } from '../../shared/pipes/byline.pipe';
   template: `
     <a
       [routerLink]="selectable() || restricted() ? null : videoLink(item().video.code)"
-      [state]="videoState(username())"
+      [state]="videoState(username(), fromStack())"
       class="group relative cursor-pointer outline-none"
       [class]="
         layout() === 'list'
@@ -243,6 +243,7 @@ export class VideoCardComponent {
   /** Where a search found it: the category's name, or null. */
   readonly context = input<string | null>(null);
   readonly username = input.required<string>();
+  readonly fromStack = input(false);
   readonly layout = input<PageLayout>('grid');
   /** Height of the picture in the mosaic, px. */
   readonly height = input<number | null>(null);

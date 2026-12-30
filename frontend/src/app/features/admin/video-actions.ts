@@ -11,7 +11,7 @@ import {
   adminVideosDeleteMany,
 } from '../../api';
 import { ToastService } from '../../shared/ui/toast/toast.service';
-import { apiMessage } from './admin-ui';
+import { apiMessage, inBatches } from './admin-ui';
 import { TakedownService } from './takedown-dialog';
 
 /** What the actions need of a video row. */
@@ -45,14 +45,18 @@ export class AdminVideoActions {
     if (!decision) return false;
     return this.report(
       () =>
-        this.api.invoke(adminVideosDeleteMany, {
-          body: {
-            videoIds: live.map((v) => v.id),
-            rule: decision.rule,
-            message: decision.message || undefined,
-            blockFile: decision.blockFile,
-          },
-        }),
+        inBatches(
+          live.map((v) => v.id),
+          (videoIds) =>
+            this.api.invoke(adminVideosDeleteMany, {
+              body: {
+                videoIds,
+                rule: decision.rule,
+                message: decision.message || undefined,
+                blockFile: decision.blockFile,
+              },
+            }),
+        ),
       (r) => this.t.translate('admin.bulk.removed', { count: r.done }),
     );
   }
@@ -66,11 +70,12 @@ export class AdminVideoActions {
       const r = await call();
       if (r.done) this.toast.success(done(r));
       if (r.skipped.length)
-        this.toast.error(this.t.translate('admin.bulk.skipped', { count: r.skipped.length }));
-      return r.done > 0;
+        this.toast.error(this.t.translate('admin.bulk.omitted', { count: r.skipped.length }));
+      return r.done > 0 || r.skipped.length > 0;
     } catch (e) {
       this.toast.error(apiMessage(e, this.t));
-      return false;
+      // Refresh even on failure. Earlier batches may have committed.
+      return true;
     }
   }
 

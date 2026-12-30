@@ -12,6 +12,7 @@ import {
   adminReportsResolve,
   adminUsersNotice,
 } from '../../api';
+import { AdminDeleteComponent } from './admin-delete';
 import { AppDatePipe } from '../../shared/pipes/app-date.pipe';
 import { AlertComponent } from '../../shared/ui/alert/alert';
 import { AvatarComponent } from '../../shared/ui/avatar/avatar';
@@ -27,7 +28,8 @@ import {
   apiMessage,
   toneOf,
   type RowsMode,
-  fetchRows,
+  ADMIN_CHECKS,
+  AdminRows,
 } from './admin-ui';
 
 const TABS: ReportStatus[] = ['OPEN', 'RESOLVED', 'DISMISSED'];
@@ -48,6 +50,8 @@ const TABS: ReportStatus[] = ['OPEN', 'RESOLVED', 'DISMISSED'];
     SpinnerComponent,
     AdminBadgeComponent,
     AdminMoreComponent,
+    ...ADMIN_CHECKS,
+    AdminDeleteComponent,
   ],
   template: `
     <nav class="mb-4 flex gap-1 border-b-2 border-line" role="tablist">
@@ -69,22 +73,29 @@ const TABS: ReportStatus[] = ['OPEN', 'RESOLVED', 'DISMISSED'];
       }
     </nav>
 
-    @if (error(); as message) {
+    @if (rows.error(); as message) {
       <app-alert kind="error">{{ message }}</app-alert>
-    } @else if (!loaded()) {
+    } @else if (!rows.loaded()) {
       <div class="flex justify-center py-10 text-muted"><app-spinner /></div>
-    } @else if (items().length === 0) {
+    } @else if (rows.items().length === 0) {
       <p class="rounded-lg border-2 border-dashed border-line/40 p-10 text-center text-muted">
         {{ 'admin.reports.empty.' + status() | transloco }}
       </p>
     } @else {
+      <app-admin-delete [sel]="sel" target="reports" (changed)="reload()" />
+      <app-admin-select-all class="mb-3 block px-4 text-sm" [sel]="sel">{{
+        'admin.bulk.selectAll' | transloco
+      }}</app-admin-select-all>
       <ul class="flex flex-col gap-3" data-testid="admin-reports">
-        @for (r of items(); track r.id) {
+        @for (r of rows.visible(); track r.id) {
           <li
             class="grid gap-4 rounded-lg border-2 border-line bg-surface p-4 md:grid-cols-[minmax(0,1fr)_auto]"
+            [appAdminRow]="sel"
+            [rowId]="r.id"
             data-testid="admin-report"
           >
             <div class="flex min-w-0 gap-4">
+              <app-admin-check [sel]="sel" [id]="r.id" [label]="r.reporter.username" />
               @if (r.video; as v) {
                 <a [routerLink]="['../videos', v.id]" class="shrink-0" [attr.aria-label]="v.title">
                   @if (v.thumbnailUrl) {
@@ -242,7 +253,7 @@ const TABS: ReportStatus[] = ['OPEN', 'RESOLVED', 'DISMISSED'];
           </li>
         }
       </ul>
-      <app-admin-more [total]="total()" [count]="items().length" [load]="more" />
+      <app-admin-more [total]="rows.total()" [count]="rows.visible().length" [load]="more" />
     }
   `,
 })
@@ -256,11 +267,11 @@ export class AdminReportsPage {
 
   protected readonly tabs = TABS;
   protected readonly status = signal<ReportStatus>('OPEN');
-  protected readonly items = signal<AdminReportDto[]>([]);
-  protected readonly total = signal(0);
-  protected readonly loaded = signal(false);
+  protected readonly rows = new AdminRows<AdminReportDto>(this.t, () =>
+    this.load(this.status(), 'all'),
+  );
+  protected readonly sel = this.rows.selection;
   protected readonly busy = signal(false);
-  protected readonly error = signal<string | null>(null);
   protected readonly tone = toneOf;
 
   constructor() {
@@ -268,6 +279,10 @@ export class AdminReportsPage {
       const status = this.status();
       untracked(() => void this.load(status, 'fresh'));
     });
+  }
+
+  protected reload(): void {
+    void this.load(this.status(), 'again');
   }
 
   /** The next rows, as the end of the table comes near. */
@@ -368,18 +383,8 @@ export class AdminReportsPage {
   }
 
   private async load(status: ReportStatus, mode: RowsMode): Promise<void> {
-    if (mode !== 'more') this.error.set(null);
-    try {
-      const page = await fetchRows(mode, this.items(), (offset, limit) =>
-        this.api.invoke(adminReportsList, { status, offset, limit }),
-      );
-      if (status !== this.status()) return;
-      this.items.set(page.items);
-      this.total.set(page.total);
-      this.loaded.set(true);
-    } catch (e) {
-      if (mode === 'more') throw e;
-      if (status === this.status()) this.error.set(apiMessage(e, this.t));
-    }
+    await this.rows.load(mode, (offset, limit) =>
+      this.api.invoke(adminReportsList, { status, offset, limit }),
+    );
   }
 }

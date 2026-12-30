@@ -566,6 +566,7 @@
     "originalDescription": "업로더의 설명",
     "editVideo": "동영상 편집",
     "editVideoPro": "동영상 편집 · Pro",
+    "backToStack": "묶음으로 돌아가기",
     "backToShelfAnonymous": "선반으로 돌아가기",
     "originalAnonymous": "원래 제목: ‘{{title}}’ — {{author}}"
   },

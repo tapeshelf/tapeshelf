@@ -566,6 +566,7 @@
     "originalDescription": "作者的简介",
     "editVideo": "编辑视频",
     "editVideoPro": "编辑视频 · Pro",
+    "backToStack": "返回合集",
     "backToShelfAnonymous": "返回片架",
     "originalAnonymous": "原视频：“{{title}}”，作者 {{author}}"
   },

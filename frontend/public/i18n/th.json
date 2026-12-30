@@ -566,6 +566,7 @@
     "originalDescription": "คำอธิบายจากผู้สร้าง",
     "editVideo": "แก้ไขวิดีโอ",
     "editVideoPro": "แก้ไขวิดีโอ · Pro",
+    "backToStack": "กลับไปที่กอง",
     "backToShelfAnonymous": "กลับไปที่ชั้นวาง",
     "originalAnonymous": "ต้นฉบับ: “{{title}}” — {{author}}"
   },

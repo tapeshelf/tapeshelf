@@ -2,6 +2,7 @@ import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 
+import { AdminDeleteComponent } from './admin-delete';
 import { AppDatePipe } from '../../shared/pipes/app-date.pipe';
 import { Api, type AdminRequestDto, type RequestStatus, adminRequests } from '../../api';
 import { AlertComponent } from '../../shared/ui/alert/alert';
@@ -12,12 +13,13 @@ import {
   AdminMoreComponent,
   TABLE,
   TABLE_WRAP,
+  TD_BOX,
   TD,
   TH,
-  apiMessage,
   toneOf,
   type RowsMode,
-  fetchRows,
+  ADMIN_CHECKS,
+  AdminRows,
 } from './admin-ui';
 import { FormsModule } from '@angular/forms';
 import { OptionComponent, SelectComponent } from '../../shared/ui/select/select';
@@ -46,6 +48,8 @@ const STATUSES: RequestStatus[] = [
     SpinnerComponent,
     AdminBadgeComponent,
     AdminMoreComponent,
+    ...ADMIN_CHECKS,
+    AdminDeleteComponent,
   ],
   template: `
     <div class="mb-4 flex flex-wrap gap-2">
@@ -70,15 +74,17 @@ const STATUSES: RequestStatus[] = [
         }
       </app-select>
     </div>
-    @if (error(); as message) {
+    @if (rows.error(); as message) {
       <app-alert kind="error">{{ message }}</app-alert>
-    } @else if (!loaded()) {
+    } @else if (!rows.loaded()) {
       <div class="flex justify-center py-10 text-muted"><app-spinner /></div>
     } @else {
+      <app-admin-delete [sel]="sel" target="requests" (changed)="reload()" />
       <div [class]="tableWrap">
         <table [class]="table">
           <thead>
             <tr>
+              <th [class]="th" class="w-10"><app-admin-select-all [sel]="sel" /></th>
               <th [class]="th">{{ 'admin.requests.parties' | transloco }}</th>
               <th [class]="th">{{ 'admin.requests.videos' | transloco }}</th>
               <th [class]="th">{{ 'admin.videos.status' | transloco }}</th>
@@ -86,8 +92,15 @@ const STATUSES: RequestStatus[] = [
             </tr>
           </thead>
           <tbody>
-            @for (r of items(); track r.id) {
-              <tr class="hover:bg-surface-2">
+            @for (r of rows.visible(); track r.id) {
+              <tr [appAdminRow]="sel" [rowId]="r.id">
+                <td [class]="tdBox">
+                  <app-admin-check
+                    [sel]="sel"
+                    [id]="r.id"
+                    [label]="r.requester.username + ' → ' + r.holder.username"
+                  />
+                </td>
                 <td [class]="td">
                   <a [routerLink]="[r.id]" class="font-mono text-xs hover:underline">
                     &#64;{{ r.requester.username }} → &#64;{{ r.holder.username }}
@@ -112,7 +125,7 @@ const STATUSES: RequestStatus[] = [
               </tr>
             } @empty {
               <tr>
-                <td [class]="td" colspan="4" class="py-8 text-center text-muted">
+                <td [class]="td" colspan="5" class="py-8 text-center text-muted">
                   {{ 'admin.nothing' | transloco }}
                 </td>
               </tr>
@@ -120,7 +133,7 @@ const STATUSES: RequestStatus[] = [
           </tbody>
         </table>
       </div>
-      <app-admin-more [total]="total()" [count]="items().length" [load]="more" />
+      <app-admin-more [total]="rows.total()" [count]="rows.visible().length" [load]="more" />
     }
   `,
 })
@@ -131,11 +144,14 @@ export class AdminRequestsPage {
   protected readonly statuses = STATUSES;
   protected readonly q = signal('');
   protected readonly status = signal<RequestStatus | ''>('');
-  protected readonly items = signal<AdminRequestDto[]>([]);
-  protected readonly total = signal(0);
-  protected readonly loaded = signal(false);
-  protected readonly error = signal<string | null>(null);
+  protected readonly rows = new AdminRows<AdminRequestDto>(
+    this.t,
+    () => this.load({ q: this.q(), status: this.status() }, 'all'),
+    (r) => !r.requester.guest || (r.status !== 'OPEN' && r.status !== 'DRAFT'),
+  );
+  protected readonly sel = this.rows.selection;
   protected readonly tone = toneOf;
+  protected readonly tdBox = TD_BOX;
   protected readonly tableWrap = TABLE_WRAP;
   protected readonly table = TABLE;
   protected readonly th = TH;
@@ -147,6 +163,10 @@ export class AdminRequestsPage {
       const query = { q: this.q(), status: this.status() };
       untracked(() => void this.load(query, 'fresh'));
     });
+  }
+
+  protected reload(): void {
+    void this.load({ q: this.q(), status: this.status() }, 'again');
   }
 
   /** The next rows, as the end of the table comes near. */
@@ -163,30 +183,17 @@ export class AdminRequestsPage {
     }, 300);
   }
 
-  private generation = 0;
-
   private async load(
     query: { q: string; status: RequestStatus | '' },
     mode: RowsMode,
   ): Promise<void> {
-    const generation = mode === 'more' ? this.generation : ++this.generation;
-    if (mode !== 'more') this.error.set(null);
-    try {
-      const page = await fetchRows(mode, this.items(), (offset, limit) =>
-        this.api.invoke(adminRequests, {
-          q: query.q || undefined,
-          status: query.status || undefined,
-          offset,
-          limit,
-        }),
-      );
-      if (generation !== this.generation) return;
-      this.items.set(page.items);
-      this.total.set(page.total);
-      this.loaded.set(true);
-    } catch (e) {
-      if (mode === 'more') throw e;
-      if (generation === this.generation) this.error.set(apiMessage(e, this.t));
-    }
+    await this.rows.load(mode, (offset, limit) =>
+      this.api.invoke(adminRequests, {
+        q: query.q || undefined,
+        status: query.status || undefined,
+        offset,
+        limit,
+      }),
+    );
   }
 }

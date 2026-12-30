@@ -1,8 +1,10 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, Directive, computed, input, signal } from '@angular/core';
 import { TranslocoPipe, type TranslocoService } from '@jsverse/transloco';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideX } from '@ng-icons/lucide';
 
+import { type AdminBulkResultDto } from '../../api';
+import { RowSelection } from '../../shared/selection/row-selection';
 import { toApiError } from '../../core/api/api-error';
 import { AutoMoreComponent } from '../../shared/ui/auto-more/auto-more';
 
@@ -17,41 +19,189 @@ export const PAGE = 30;
 /** The most rows the API gives in one answer. */
 const MOST = 100;
 
-/**
- * How an admin table brings its rows: anew for new filters (the first page), the next page
- * as the end of the table comes near, or the rows on screen again after an action on them.
- */
-export type RowsMode = 'fresh' | 'more' | 'again';
+export type RowsMode = 'fresh' | 'more' | 'again' | 'all';
 
-export interface Rows<T> {
+interface Rows<T> {
   items: T[];
   total: number;
 }
 
-/**
- * The rows for `mode`; `again` brings back as many as were on screen, in answers of up to 100. The
- * rest of the answer (sums, counters) is the last one's.
- */
-export async function fetchRows<T extends { id: string }, P extends Rows<T>>(
-  mode: RowsMode,
-  loaded: readonly T[],
-  fetch: (offset: number, limit: number) => Promise<P>,
-  size = PAGE,
-): Promise<P> {
-  if (mode === 'more') {
-    const page = await fetch(loaded.length, size);
-    const seen = new Set(loaded.map((r) => r.id));
-    return { ...page, items: [...loaded, ...page.items.filter((r) => !seen.has(r.id))] };
+export class AdminSelection extends RowSelection {
+  readonly selecting = signal(false);
+  readonly remaining = computed(() => this.hasMore());
+
+  constructor(
+    order: () => readonly string[],
+    private readonly hasMore = () => false,
+    private readonly loadAll?: () => Promise<void>,
+  ) {
+    super(order);
   }
-  const want = mode === 'again' ? Math.max(size, loaded.length) : size;
-  const items: T[] = [];
-  for (;;) {
-    const page = await fetch(items.length, Math.min(MOST, want - items.length));
-    items.push(...page.items);
-    if (page.items.length === 0 || items.length >= Math.min(want, page.total))
-      return { ...page, items };
+
+  toggle(on: boolean): void {
+    if (on && this.remaining()) void this.loadAll?.();
+    else this.toggleAll(on);
   }
 }
+
+/** One filtered list and its selection. A newer query invalidates in-flight scrolls and select-all. */
+export class AdminRows<T extends { id: string }> {
+  readonly items = signal<T[]>([]);
+  // Select-all needs the entire snapshot, but render rows and thumbnails only as the admin scrolls.
+  private readonly shown = signal(0);
+  readonly visible = computed(() => this.items().slice(0, this.shown()));
+  readonly total = signal(0);
+  readonly loaded = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly selection: AdminSelection;
+  private generation = 0;
+
+  constructor(
+    private readonly t: TranslocoService,
+    loadAll: () => Promise<void>,
+    eligible: (row: T) => boolean = () => true,
+  ) {
+    this.selection = new AdminSelection(
+      () =>
+        this.items()
+          .filter(eligible)
+          .map((row) => row.id),
+      () => this.items().length < this.total(),
+      loadAll,
+    );
+  }
+
+  async load<P extends Rows<T>>(
+    mode: RowsMode,
+    fetch: (offset: number, limit: number) => Promise<P>,
+    size = PAGE,
+  ): Promise<P | undefined> {
+    if (mode === 'more' && (!this.loaded() || this.selection.selecting())) return;
+    if (mode === 'more' && this.shown() < this.items().length) {
+      this.shown.update((n) => Math.min(n + size, this.items().length));
+      return;
+    }
+    const generation = mode === 'more' ? this.generation : ++this.generation;
+    if (mode === 'fresh') {
+      this.loaded.set(false);
+      this.selection.clear();
+    }
+    this.selection.selecting.set(mode === 'all');
+    this.error.set(null);
+    const loaded = this.items();
+    const want =
+      mode === 'all' ? this.total() : mode === 'again' ? Math.max(size, this.shown()) : size;
+    const rows = new Map((mode === 'more' ? loaded : []).map((row) => [row.id, row]));
+    let offset = rows.size;
+    try {
+      let page: P;
+      do {
+        page = await fetch(offset, Math.min(MOST, mode === 'more' ? size : want - offset));
+        if (generation !== this.generation) return;
+        for (const row of page.items) rows.set(row.id, row);
+        offset += page.items.length;
+      } while (mode !== 'more' && page.items.length && offset < Math.min(want, page.total));
+      this.shown.set(mode === 'all' ? Math.min(this.shown(), rows.size) : rows.size);
+      this.items.set([...rows.values()]);
+      this.total.set(page.total);
+      if (mode === 'all') this.selection.toggleAll(true);
+      else this.selection.prune();
+      this.loaded.set(true);
+      return page;
+    } catch (e) {
+      if (generation !== this.generation) return;
+      if (mode === 'more') throw e;
+      this.error.set(apiMessage(e, this.t));
+      return undefined;
+    } finally {
+      if (generation === this.generation) this.selection.selecting.set(false);
+    }
+  }
+}
+
+/** The API limits mutations to 100 IDs. Only send the IDs the admin confirmed. */
+export async function inBatches(
+  ids: string[],
+  run: (batch: string[]) => Promise<AdminBulkResultDto & { bytes?: number }>,
+  size = MOST,
+) {
+  const result = { done: 0, skipped: [] as string[], bytes: 0 };
+  for (let i = 0; i < ids.length; i += size) {
+    const part = await run(ids.slice(i, i + size));
+    result.done += part.done;
+    result.skipped.push(...part.skipped);
+    result.bytes += part.bytes ?? 0;
+  }
+  return result;
+}
+
+@Component({
+  selector: 'app-admin-select-all',
+  imports: [TranslocoPipe],
+  template: `
+    <label class="inline-flex cursor-pointer items-center gap-2">
+      <input
+        type="checkbox"
+        [checked]="sel().all() && !sel().remaining()"
+        [indeterminate]="sel().count() > 0 && (sel().some() || sel().remaining())"
+        [disabled]="sel().selecting() || (!sel().remaining() && !sel().eligible().size)"
+        (change)="sel().toggle($any($event.target).checked)"
+        [attr.aria-label]="'admin.bulk.selectAll' | transloco"
+        [title]="'admin.bulk.selectAll' | transloco"
+        data-testid="select-all" /><ng-content
+    /></label>
+  `,
+})
+export class AdminSelectAllComponent {
+  readonly sel = input.required<AdminSelection>();
+}
+
+@Directive({
+  selector: '[appAdminRow]',
+  host: {
+    '[class.bg-accent-soft]': 'appAdminRow().has(rowId())',
+    '[class.hover:bg-surface-2]': '!appAdminRow().has(rowId())',
+    '(mousedown)': 'appAdminRow().mousedown($event)',
+    '(click)': 'click($event)',
+  },
+})
+export class AdminRowDirective {
+  readonly appAdminRow = input.required<AdminSelection>();
+  readonly rowId = input.required<string>();
+  protected click(event: MouseEvent): void {
+    if (
+      this.appAdminRow().selecting() ||
+      (event.target as HTMLElement).closest('button, input, textarea, select')
+    )
+      return;
+    this.appAdminRow().row(this.rowId(), event);
+  }
+}
+
+@Component({
+  selector: 'app-admin-check',
+  template: `
+    <input
+      type="checkbox"
+      [checked]="sel().has(id())"
+      [disabled]="sel().selecting() || !sel().eligible().has(id())"
+      (click)="sel().box(id(), $event)"
+      [attr.aria-label]="label()"
+      data-testid="row-select"
+    />
+  `,
+})
+export class AdminCheckComponent {
+  readonly sel = input.required<AdminSelection>();
+  readonly id = input.required<string>();
+  readonly label = input.required<string>();
+}
+
+export const ADMIN_CHECKS = [
+  AdminSelectAllComponent,
+  AdminCheckComponent,
+  AdminRowDirective,
+] as const;
 
 /** The backend's localized message, or the generic one. */
 export function apiMessage(e: unknown, t: TranslocoService): string {
@@ -136,9 +286,11 @@ export class AdminMoreComponent {
       [class]="count() ? 'border-line bg-shelf' : 'border-dashed border-line/25'"
       data-testid="selection-bar"
     >
-      @if (count()) {
+      @if (sel().selecting()) {
+        <span role="status">{{ 'admin.bulk.selecting' | transloco }}</span>
+      } @else if (count()) {
         <span class="label-mono mr-1" data-testid="selection-count">{{
-          'admin.bulk.selected' | transloco: { count: count() }
+          (videos() ? 'admin.bulk.selected' : 'admin.bulk.rows') | transloco: { count: count() }
         }}</span>
         <ng-content />
         <button
@@ -146,17 +298,20 @@ export class AdminMoreComponent {
           class="ml-auto flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-surface-3 hover:text-text"
           [attr.aria-label]="'admin.bulk.clear' | transloco"
           [title]="'admin.bulk.clear' | transloco"
-          (click)="clear.emit()"
+          (click)="sel().clear()"
         >
           <ng-icon name="lucideX" size="16" />
         </button>
       } @else {
-        <span class="text-xs text-muted">{{ 'admin.bulk.hint' | transloco }}</span>
+        <span class="text-xs text-muted">{{
+          (videos() ? 'admin.bulk.videoHint' : 'admin.bulk.hint') | transloco
+        }}</span>
       }
     </div>
   `,
 })
 export class AdminSelectionBarComponent {
-  readonly count = input.required<number>();
-  readonly clear = output<void>();
+  readonly sel = input.required<AdminSelection>();
+  readonly videos = input(false);
+  protected readonly count = computed(() => this.sel().count());
 }

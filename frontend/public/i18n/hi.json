@@ -566,6 +566,7 @@
     "originalDescription": "क्रिएटर का विवरण",
     "editVideo": "वीडियो एडिट करें",
     "editVideoPro": "वीडियो एडिट करें · Pro",
+    "backToStack": "स्टैक पर वापस",
     "backToShelfAnonymous": "शेल्फ़ पर वापस",
     "originalAnonymous": "मूल: “{{title}}” — {{author}}"
   },

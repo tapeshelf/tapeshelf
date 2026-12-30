@@ -566,6 +566,7 @@
     "originalDescription": "Popis od autora",
     "editVideo": "Upravit video",
     "editVideoPro": "Upravit video · Pro",
+    "backToStack": "Zpět na stoh",
     "backToShelfAnonymous": "Zpět na polici",
     "originalAnonymous": "Originál: „{{title}}“ – {{author}}"
   },

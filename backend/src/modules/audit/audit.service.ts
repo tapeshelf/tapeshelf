@@ -30,6 +30,11 @@ export const AUDIT_ACTIONS = [
   'support.note',
   'support.status',
   'support.priority',
+  'support.delete',
+  'report.delete',
+  'request.delete',
+  'audit.delete',
+  'sessions.revoke',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -39,6 +44,8 @@ export const AUDIT_TARGETS = [
   'report',
   'settings',
   'ticket',
+  'request',
+  'audit',
 ] as const;
 export type AuditTarget = (typeof AUDIT_TARGETS)[number];
 

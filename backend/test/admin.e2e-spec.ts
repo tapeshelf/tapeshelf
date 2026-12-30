@@ -95,6 +95,7 @@ describe('reports and admin (e2e)', () => {
   describe('access', () => {
     const routes: [string, string][] = [
       ['get', '/api/admin/dashboard'],
+      ['post', '/api/admin/bulk-delete'],
       ['get', '/api/admin/i18n/en'],
       ['get', '/api/admin/settings'],
       ['put', '/api/admin/settings'],
@@ -182,6 +183,142 @@ describe('reports and admin (e2e)', () => {
       expect(d.queues.map((q: { name: string }) => q.name)).toEqual(
         expect.arrayContaining(['remux', 'transcode', 'mail']),
       );
+    });
+  });
+
+  describe('bulk deletion', () => {
+    const remove = (target: string, ids: string[], userId?: string) =>
+      admin.post('/api/admin/bulk-delete').send({ target, ids, userId });
+
+    it('validates the snapshot, protects admins and follows normal account deletion', async () => {
+      await makeAdmin(prisma, bobId);
+      const videoId = await seedVideo(annId, 'owned');
+      const visitor = await prisma.user.create({
+        data: { username: 'visitor', displayName: '', status: 'GUEST' },
+      });
+      await remove('users', [visitor.id]).expect(200, {
+        done: 0,
+        skipped: [visitor.id],
+      });
+      await remove('users', []).expect(400);
+      await remove('users', ['bad']).expect(400);
+      await remove('users', Array(101).fill(annId)).expect(400);
+      await remove('videos', [videoId]).expect(400);
+      await remove('users', [adminId, annId, bobId, annId]).expect(200, {
+        done: 1,
+        skipped: [adminId, bobId],
+      });
+      expect(await prisma.user.count({ where: { status: 'ACTIVE' } })).toBe(2);
+      expect(
+        await prisma.user.findUnique({ where: { id: annId } }),
+      ).toMatchObject({ status: 'DELETED', email: null });
+      expect(
+        (await prisma.video.findUniqueOrThrow({ where: { id: videoId } }))
+          .deletedAt,
+      ).not.toBeNull();
+      await remove('users', [annId]).expect(200, { done: 0, skipped: [annId] });
+      expect(await audit('user.delete')).toHaveLength(1);
+    });
+
+    it('deletes only selected tickets, their messages and private attachments', async () => {
+      const key = 'support/' + annId + '/example.png';
+      await storage.put('private', {
+        key,
+        body: Buffer.from('png'),
+        contentType: 'image/png',
+      });
+      const data = {
+        userId: annId,
+        topic: 'QUESTION' as const,
+        subject: 'Help',
+      };
+      const ticket = await prisma.supportTicket.create({
+        data: {
+          ...data,
+          messages: {
+            create: {
+              authorId: annId,
+              kind: 'USER',
+              body: 'Hi',
+              attachments: {
+                create: {
+                  key,
+                  contentType: 'image/png',
+                  size: 3,
+                  width: 1,
+                  height: 1,
+                },
+              },
+            },
+          },
+        },
+      });
+      await prisma.supportTicket.create({ data });
+      await remove('support', [ticket.id, bobId]).expect(200, {
+        done: 1,
+        skipped: [bobId],
+      });
+      expect(await prisma.supportTicket.count()).toBe(1);
+      expect(await prisma.supportMessage.count()).toBe(0);
+      expect(await prisma.supportAttachment.count()).toBe(0);
+      expect(await storage.head('private', key)).toBeNull();
+      expect((await audit('support.delete'))[0]?.meta).toEqual({
+        ids: [ticket.id],
+      });
+    });
+
+    it('preserves active guest access, report targets and an audit of log deletion', async () => {
+      const data = { holderId: annId, requesterId: bobId };
+      const request = await prisma.videoRequest.create({ data });
+      const active = await prisma.videoRequest.create({
+        data: {
+          ...data,
+          status: 'ACCEPTED',
+          guestAccessUntil: new Date(Date.now() + 60000),
+        },
+      });
+      await remove('requests', [request.id, active.id]).expect(200, {
+        done: 1,
+        skipped: [active.id],
+      });
+      const report = await prisma.report.create({
+        data: {
+          reporterId: bobId,
+          targetUserId: annId,
+          targetType: 'USER',
+          reason: 'SPAM',
+        },
+      });
+      await remove('reports', [report.id]).expect(200, {
+        done: 1,
+        skipped: [],
+      });
+      expect(await prisma.report.count()).toBe(0);
+      expect(await prisma.user.count({ where: { status: 'ACTIVE' } })).toBe(3);
+      const ids = (await prisma.auditLog.findMany()).map((r) => r.id);
+      await remove('audit', ids).expect(200, { done: ids.length, skipped: [] });
+      expect(await prisma.auditLog.findMany()).toMatchObject([
+        { actorId: adminId, action: 'audit.delete' },
+      ]);
+    });
+
+    it('ends selected sessions only for the specified non-admin', async () => {
+      const session = await prisma.session.findFirstOrThrow({
+        where: { userId: annId },
+      });
+      await remove('sessions', [session.id]).expect(400);
+      await remove('sessions', [session.id], bobId).expect(200, {
+        done: 0,
+        skipped: [session.id],
+      });
+      await remove('sessions', [session.id], annId).expect(200, {
+        done: 1,
+        skipped: [],
+      });
+      expect(
+        (await prisma.session.findUniqueOrThrow({ where: { id: session.id } }))
+          .revokedAt,
+      ).not.toBeNull();
     });
   });
 

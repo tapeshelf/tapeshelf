@@ -3,6 +3,7 @@ import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 
+import { AdminDeleteComponent } from './admin-delete';
 import { AppDatePipe } from '../../shared/pipes/app-date.pipe';
 import { Api, type AuditAction, type AuditEntryDto, adminAudit } from '../../api';
 import { AlertComponent } from '../../shared/ui/alert/alert';
@@ -13,10 +14,11 @@ import {
   type RowsMode,
   TABLE,
   TABLE_WRAP,
+  TD_BOX,
   TD,
   TH,
-  apiMessage,
-  fetchRows,
+  ADMIN_CHECKS,
+  AdminRows,
 } from './admin-ui';
 import { FormsModule } from '@angular/forms';
 import { OptionComponent, SelectComponent } from '../../shared/ui/select/select';
@@ -38,6 +40,16 @@ const ACTIONS: AuditAction[] = [
   'video.edit',
   'report.resolve',
   'report.dismiss',
+  'user.twoFactorReset',
+  'support.reply',
+  'support.note',
+  'support.status',
+  'support.priority',
+  'support.delete',
+  'report.delete',
+  'request.delete',
+  'audit.delete',
+  'sessions.revoke',
   'settings.update',
 ];
 
@@ -56,6 +68,8 @@ const ACTIONS: AuditAction[] = [
     InputDirective,
     SpinnerComponent,
     AdminMoreComponent,
+    ...ADMIN_CHECKS,
+    AdminDeleteComponent,
   ],
   template: `
     <div class="mb-4 flex flex-wrap gap-2">
@@ -80,15 +94,17 @@ const ACTIONS: AuditAction[] = [
         (input)="search($any($event.target).value)"
       />
     </div>
-    @if (error(); as message) {
+    @if (rows.error(); as message) {
       <app-alert kind="error">{{ message }}</app-alert>
-    } @else if (!loaded()) {
+    } @else if (!rows.loaded()) {
       <div class="flex justify-center py-10 text-muted"><app-spinner /></div>
     } @else {
+      <app-admin-delete [sel]="sel" target="audit" (changed)="reload()" />
       <div [class]="tableWrap">
         <table [class]="table" data-testid="admin-audit">
           <thead>
             <tr>
+              <th [class]="th" class="w-10"><app-admin-select-all [sel]="sel" /></th>
               <th [class]="th">{{ 'admin.audit.when' | transloco }}</th>
               <th [class]="th">{{ 'admin.audit.who' | transloco }}</th>
               <th [class]="th">{{ 'admin.audit.what' | transloco }}</th>
@@ -96,8 +112,15 @@ const ACTIONS: AuditAction[] = [
             </tr>
           </thead>
           <tbody>
-            @for (e of items(); track e.id) {
-              <tr class="align-top">
+            @for (e of rows.visible(); track e.id) {
+              <tr [appAdminRow]="sel" [rowId]="e.id" class="align-top">
+                <td [class]="tdBox">
+                  <app-admin-check
+                    [sel]="sel"
+                    [id]="e.id"
+                    [label]="'admin.audit.action.' + e.action | transloco"
+                  />
+                </td>
                 <td [class]="td" class="whitespace-nowrap">{{ e.createdAt | appDate: 'short' }}</td>
                 <td [class]="td">
                   @if (e.actor; as a) {
@@ -133,7 +156,7 @@ const ACTIONS: AuditAction[] = [
               </tr>
             } @empty {
               <tr>
-                <td [class]="td" colspan="4" class="py-8 text-center text-muted">
+                <td [class]="td" colspan="5" class="py-8 text-center text-muted">
                   {{ 'admin.nothing' | transloco }}
                 </td>
               </tr>
@@ -141,7 +164,7 @@ const ACTIONS: AuditAction[] = [
           </tbody>
         </table>
       </div>
-      <app-admin-more [total]="total()" [count]="items().length" [load]="more" />
+      <app-admin-more [total]="rows.total()" [count]="rows.visible().length" [load]="more" />
     }
   `,
 })
@@ -152,10 +175,11 @@ export class AdminAuditPage {
   protected readonly actions = ACTIONS;
   protected readonly action = signal<AuditAction | ''>('');
   protected readonly actor = signal('');
-  protected readonly items = signal<AuditEntryDto[]>([]);
-  protected readonly total = signal(0);
-  protected readonly loaded = signal(false);
-  protected readonly error = signal<string | null>(null);
+  protected readonly rows = new AdminRows<AuditEntryDto>(this.t, () =>
+    this.load({ action: this.action(), actor: this.actor() }, 'all'),
+  );
+  protected readonly sel = this.rows.selection;
+  protected readonly tdBox = TD_BOX;
   protected readonly tableWrap = TABLE_WRAP;
   protected readonly table = TABLE;
   protected readonly th = TH;
@@ -167,6 +191,10 @@ export class AdminAuditPage {
       const query = { action: this.action(), actor: this.actor() };
       untracked(() => void this.load(query, 'fresh'));
     });
+  }
+
+  protected reload(): void {
+    void this.load({ action: this.action(), actor: this.actor() }, 'again');
   }
 
   /** The next rows, as the end of the table comes near. */
@@ -194,30 +222,17 @@ export class AdminAuditPage {
     return null;
   }
 
-  private generation = 0;
-
   private async load(
     query: { action: AuditAction | ''; actor: string },
     mode: RowsMode,
   ): Promise<void> {
-    const generation = mode === 'more' ? this.generation : ++this.generation;
-    if (mode !== 'more') this.error.set(null);
-    try {
-      const page = await fetchRows(mode, this.items(), (offset, limit) =>
-        this.api.invoke(adminAudit, {
-          action: query.action || undefined,
-          actor: query.actor || undefined,
-          offset,
-          limit,
-        }),
-      );
-      if (generation !== this.generation) return;
-      this.items.set(page.items);
-      this.total.set(page.total);
-      this.loaded.set(true);
-    } catch (e) {
-      if (mode === 'more') throw e;
-      if (generation === this.generation) this.error.set(apiMessage(e, this.t));
-    }
+    await this.rows.load(mode, (offset, limit) =>
+      this.api.invoke(adminAudit, {
+        action: query.action || undefined,
+        actor: query.actor || undefined,
+        offset,
+        limit,
+      }),
+    );
   }
 }

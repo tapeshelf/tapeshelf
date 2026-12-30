@@ -393,13 +393,25 @@
       "video.edit": "Video edited in the editor",
       "report.resolve": "Report resolved",
       "report.dismiss": "Report dismissed",
-      "settings.update": "Settings changed"
+      "settings.update": "Settings changed",
+      "support.reply": "Support reply",
+      "support.note": "Internal support note",
+      "support.status": "Ticket status changed",
+      "support.priority": "Ticket priority changed",
+      "support.delete": "Tickets deleted",
+      "report.delete": "Reports deleted",
+      "request.delete": "Requests deleted",
+      "audit.delete": "Audit entries deleted",
+      "sessions.revoke": "Sessions ended"
     },
     "targetType": {
       "user": "account",
       "video": "video",
       "report": "report",
-      "settings": "site settings"
+      "settings": "site settings",
+      "ticket": "support ticket",
+      "request": "request",
+      "audit": "audit log"
     }
   },
   "chip": "admin",
@@ -424,13 +436,37 @@
   },
   "openInAdmin": "Open in the admin panel",
   "bulk": {
+    "videoHint": "Tick videos or use Ctrl/⌘ and Shift. The header selects all matching videos across pages.",
     "selected": "{count, plural, one {# video} other {# videos}} selected",
-    "hint": "Tick videos to act on many at once: the box, or Ctrl/⌘-click and Shift-click on a row.",
+    "hint": "Tick rows or use Ctrl/⌘ and Shift. The header selects all matching rows across pages.",
     "clear": "Clear the selection",
-    "selectAll": "Select all on this page",
+    "selectAll": "Select all matching rows",
     "toTrashTitle": "Move {count, plural, one {# video} other {# videos}} to the trash?",
     "toTrashText": "They disappear from the site at once, also for the people holding them (they are notified). Each author gets the rule and your words. The files stay in storage until erased from the trash.",
     "removed": "Moved to the trash: {count, plural, one {# video} other {# videos}}.",
-    "skipped": "Skipped {count, plural, one {# video} other {# videos}}: not possible for {count, plural, one {it} other {them}}."
+    "skipped": "Skipped {count, plural, one {# video} other {# videos}}: not possible for {count, plural, one {it} other {them}}.",
+    "selecting": "Selecting all matching rows…",
+    "rows": "Selected: {{count}}",
+    "delete": "Delete selected",
+    "revoke": "End sessions",
+    "done": "Processed: {{count}}.",
+    "omitted": "Skipped {{count}} unavailable or protected rows.",
+    "typeCount": "Type {{count}} to confirm",
+    "title": {
+      "users": "Delete accounts ({{count}})?",
+      "support": "Delete support tickets ({{count}})?",
+      "reports": "Delete reports ({{count}})?",
+      "requests": "Delete requests ({{count}})?",
+      "audit": "Delete audit entries ({{count}})?",
+      "sessions": "End sessions ({{count}})?"
+    },
+    "text": {
+      "users": "The accounts will be permanently anonymized. Subscriptions will stop and videos will move to the admin trash. Usernames stay reserved.",
+      "support": "Messages, internal notes and attachments will be deleted permanently for both sides.",
+      "reports": "Only the reports will be deleted. This will not remove videos or ban anyone.",
+      "requests": "Negotiations will disappear for both sides. Copies already exchanged will remain. Protected guest deals will be skipped.",
+      "audit": "This permanently removes the selected history. The deletion itself will be logged.",
+      "sessions": "The user will need to sign in again on these devices."
+    }
   }
 }

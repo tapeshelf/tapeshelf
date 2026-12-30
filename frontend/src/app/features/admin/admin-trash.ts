@@ -14,7 +14,6 @@ import {
   adminTrashPurge,
   adminTrashRestore,
 } from '../../api';
-import { RowSelection } from '../../shared/selection/row-selection';
 import { AppDatePipe } from '../../shared/pipes/app-date.pipe';
 import { BytesPipe, formatBytes } from '../../shared/pipes/bytes.pipe';
 import { AlertComponent } from '../../shared/ui/alert/alert';
@@ -34,7 +33,9 @@ import {
   TH,
   apiMessage,
   type RowsMode,
-  fetchRows,
+  ADMIN_CHECKS,
+  AdminRows,
+  inBatches,
 } from './admin-ui';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -70,6 +71,7 @@ const SELECTED_ROW = 'bg-accent-soft shadow-[inset_4px_0_0_var(--color-accent)]'
     InputDirective,
     SpinnerComponent,
     AdminMoreComponent,
+    ...ADMIN_CHECKS,
     AdminSelectionBarComponent,
   ],
   providers: [
@@ -119,12 +121,12 @@ const SELECTED_ROW = 'bg-accent-soft shadow-[inset_4px_0_0_var(--color-accent)]'
       }}</span>
     </div>
 
-    @if (error(); as message) {
+    @if (rows.error(); as message) {
       <app-alert kind="error">{{ message }}</app-alert>
-    } @else if (!loaded()) {
+    } @else if (!rows.loaded()) {
       <div class="flex justify-center py-10 text-muted"><app-spinner /></div>
     } @else {
-      <app-admin-selection-bar [count]="sel.count()" (clear)="sel.clear()">
+      <app-admin-selection-bar [sel]="sel" [videos]="true">
         <button
           type="button"
           appButton
@@ -154,15 +156,7 @@ const SELECTED_ROW = 'bg-accent-soft shadow-[inset_4px_0_0_var(--color-accent)]'
           <thead>
             <tr>
               <th [class]="th" class="w-10">
-                <input
-                  type="checkbox"
-                  [checked]="sel.all()"
-                  [indeterminate]="sel.some()"
-                  [disabled]="items().length === 0"
-                  (change)="sel.toggleAll($any($event.target).checked)"
-                  [attr.aria-label]="'admin.trash.selectAll' | transloco"
-                  data-testid="select-all"
-                />
+                <app-admin-select-all [sel]="sel" />
               </th>
               <th [class]="th">{{ 'admin.videos.video' | transloco }}</th>
               <th [class]="th">{{ 'admin.trash.deletedAt' | transloco }}</th>
@@ -173,7 +167,7 @@ const SELECTED_ROW = 'bg-accent-soft shadow-[inset_4px_0_0_var(--color-accent)]'
             </tr>
           </thead>
           <tbody>
-            @for (v of items(); track v.id; let i = $index) {
+            @for (v of rows.visible(); track v.id; let i = $index) {
               @if (groupStarts(i); as group) {
                 <tr>
                   <td
@@ -187,20 +181,14 @@ const SELECTED_ROW = 'bg-accent-soft shadow-[inset_4px_0_0_var(--color-accent)]'
               }
               <tr
                 [class]="rowClass(v)"
-                (click)="sel.row(v.id, $event)"
-                (mousedown)="sel.mousedown($event)"
+                [appAdminRow]="sel"
+                [rowId]="v.id"
                 data-testid="trash-row"
                 [attr.data-video-id]="v.id"
                 [attr.data-out]="v.trashExit ? 'true' : null"
               >
                 <td [class]="tdBox">
-                  <input
-                    type="checkbox"
-                    [checked]="sel.has(v.id)"
-                    (click)="sel.box(v.id, $event)"
-                    [attr.aria-label]="v.title"
-                    data-testid="row-select"
-                  />
+                  <app-admin-check [sel]="sel" [id]="v.id" [label]="v.title" />
                 </td>
                 <td [class]="td">
                   <a [routerLink]="['/admin/videos', v.id]" class="flex items-center gap-3">
@@ -283,7 +271,7 @@ const SELECTED_ROW = 'bg-accent-soft shadow-[inset_4px_0_0_var(--color-accent)]'
           </tbody>
         </table>
       </div>
-      <app-admin-more [total]="total()" [count]="items().length" [load]="more" />
+      <app-admin-more [total]="rows.total()" [count]="rows.visible().length" [load]="more" />
     }
   `,
 })
@@ -296,17 +284,16 @@ export class AdminTrashPage {
   protected readonly exits = EXITS;
   protected readonly q = signal('');
   protected readonly show = signal<Show>('');
-  protected readonly items = signal<AdminVideoRowDto[]>([]);
-  protected readonly total = signal(0);
+  protected readonly rows = new AdminRows<AdminVideoRowDto>(this.t, () =>
+    this.load({ q: this.q(), show: this.show() }, 'all'),
+  );
+  protected readonly sel = this.rows.selection;
   protected readonly totalBytes = signal(0);
   protected readonly waiting = signal(0);
   protected readonly inUserTrash = signal(0);
-  protected readonly loaded = signal(false);
   protected readonly busy = signal(false);
-  protected readonly error = signal<string | null>(null);
   /** Ticked rows: the bar above acts on all of them. */
-  protected readonly sel = new RowSelection(() => this.items().map((v) => v.id));
-  protected readonly picked = computed(() => this.items().filter((v) => this.sel.has(v.id)));
+  protected readonly picked = computed(() => this.rows.items().filter((v) => this.sel.has(v.id)));
   private readonly now = signal(Date.now());
   protected readonly tableWrap = TABLE_WRAP;
   protected readonly table = TABLE;
@@ -338,7 +325,7 @@ export class AdminTrashPage {
 
   /** Where a part of the list starts on this page: its heading goes above that row. */
   protected groupStarts(i: number): 'out' | 'user' | null {
-    const list = this.items();
+    const list = this.rows.items();
     const group = (v: AdminVideoRowDto) => (v.trashExit ? 'out' : 'user');
     if (i > 0 && group(list[i]!) === group(list[i - 1]!)) return null;
     return group(list[i]!);
@@ -368,9 +355,10 @@ export class AdminTrashPage {
     });
     if (!ok) return;
     await this.run(async () => {
-      const r = await this.api.invoke(adminTrashPurge, {
-        body: { videoIds: videos.map((v) => v.id) },
-      });
+      const r = await inBatches(
+        videos.map((v) => v.id),
+        (videoIds) => this.api.invoke(adminTrashPurge, { body: { videoIds } }),
+      );
       this.toast.success(
         this.t.translate('admin.trash.purged', { count: r.done, size: formatBytes(r.bytes) }),
       );
@@ -382,7 +370,9 @@ export class AdminTrashPage {
   protected async restore(): Promise<void> {
     const ids = [...this.sel.ids()];
     await this.run(async () => {
-      const r = await this.api.invoke(adminTrashRestore, { body: { videoIds: ids } });
+      const r = await inBatches(ids, (videoIds) =>
+        this.api.invoke(adminTrashRestore, { body: { videoIds } }),
+      );
       this.toast.success(this.t.translate('admin.trash.restored', { count: r.done }));
       if (r.skipped.length)
         this.toast.error(this.t.translate('admin.trash.notRestored', { count: r.skipped.length }));
@@ -393,10 +383,10 @@ export class AdminTrashPage {
     this.busy.set(true);
     try {
       await fn();
-      await this.reload();
     } catch (e) {
       this.toast.error(apiMessage(e, this.t));
     } finally {
+      await this.reload();
       this.busy.set(false);
     }
   }
@@ -405,29 +395,16 @@ export class AdminTrashPage {
     return this.load({ q: this.q(), show: this.show() }, 'again');
   }
 
-  private generation = 0;
-
   private async load(query: { q: string; show: Show }, mode: RowsMode): Promise<void> {
-    const generation = mode === 'more' ? this.generation : ++this.generation;
-    if (mode !== 'more') this.error.set(null);
     const state = query.show === 'out' || query.show === 'user' ? query.show : undefined;
     const exit = query.show && !state ? (query.show as TrashExit) : undefined;
-    try {
-      const page = await fetchRows(mode, this.items(), (offset, limit) =>
-        this.api.invoke(adminTrashList, { q: query.q || undefined, state, exit, offset, limit }),
-      );
-      if (generation !== this.generation) return;
-      this.items.set(page.items);
-      this.total.set(page.total);
-      this.totalBytes.set(page.totalBytes);
-      this.waiting.set(page.waiting);
-      this.inUserTrash.set(page.inUserTrash);
-      this.now.set(Date.now());
-      this.sel.prune();
-      this.loaded.set(true);
-    } catch (e) {
-      if (mode === 'more') throw e;
-      if (generation === this.generation) this.error.set(apiMessage(e, this.t));
-    }
+    const page = await this.rows.load(mode, (offset, limit) =>
+      this.api.invoke(adminTrashList, { q: query.q || undefined, state, exit, offset, limit }),
+    );
+    if (!page) return;
+    this.totalBytes.set(page.totalBytes);
+    this.waiting.set(page.waiting);
+    this.inUserTrash.set(page.inUserTrash);
+    this.now.set(Date.now());
   }
 }

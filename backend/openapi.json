@@ -7001,6 +7001,42 @@
         ]
       }
     },
+    "/api/admin/bulk-delete": {
+      "post": {
+        "operationId": "Admin_deleteRows",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminDeleteRowsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminBulkResultDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/admin/dashboard": {
       "get": {
         "operationId": "Admin_dashboard",
@@ -16898,6 +16934,60 @@
           "created"
         ]
       },
+      "AdminDeleteRowsDto": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "enum": [
+              "users",
+              "reports",
+              "support",
+              "requests",
+              "audit",
+              "sessions"
+            ],
+            "type": "string"
+          },
+          "ids": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Required for sessions"
+          }
+        },
+        "required": [
+          "target",
+          "ids"
+        ]
+      },
+      "AdminBulkResultDto": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "number",
+            "description": "Rows processed"
+          },
+          "skipped": {
+            "description": "IDs skipped",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "done",
+          "skipped"
+        ]
+      },
       "QueueStatsDto": {
         "type": "object",
         "properties": {
@@ -17160,7 +17250,12 @@
           "support.reply",
           "support.note",
           "support.status",
-          "support.priority"
+          "support.priority",
+          "support.delete",
+          "report.delete",
+          "request.delete",
+          "audit.delete",
+          "sessions.revoke"
         ]
       },
       "AuditTarget": {
@@ -17170,7 +17265,9 @@
           "video",
           "report",
           "settings",
-          "ticket"
+          "ticket",
+          "request",
+          "audit"
         ]
       },
       "UserStatus": {
@@ -18297,26 +18394,6 @@
         "required": [
           "rule",
           "videoIds"
-        ]
-      },
-      "AdminBulkResultDto": {
-        "type": "object",
-        "properties": {
-          "done": {
-            "type": "number",
-            "description": "Videos done"
-          },
-          "skipped": {
-            "description": "Ids skipped (could not be done for that video)",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "done",
-          "skipped"
         ]
       },
       "SourceMetadataEntryDto": {

@@ -504,6 +504,7 @@ const ONE_FEED: ShelfPart[] = [{ key: 'ALL', titleKey: null, title: null, flat: 
         </button>
       } @else {
         <app-video-card
+          [fromStack]="!!openStackId()"
           [item]="slot.item"
           [username]="username()"
           [layout]="settings().layout"

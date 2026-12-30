@@ -566,6 +566,7 @@
     "originalDescription": "Deskripsi dari pembuat",
     "editVideo": "Edit video",
     "editVideoPro": "Edit video · Pro",
+    "backToStack": "Kembali ke tumpukan",
     "backToShelfAnonymous": "Kembali ke rak",
     "originalAnonymous": "Asli: “{{title}}” — {{author}}"
   },

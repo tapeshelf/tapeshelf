@@ -11,6 +11,7 @@ import {
   type SupportTopic,
   adminSupportList,
 } from '../../api';
+import { AdminDeleteComponent } from './admin-delete';
 import { AppDatePipe } from '../../shared/pipes/app-date.pipe';
 import { AlertComponent } from '../../shared/ui/alert/alert';
 import { InputDirective } from '../../shared/ui/field/input.directive';
@@ -21,12 +22,13 @@ import {
   AdminMoreComponent,
   TABLE,
   TABLE_WRAP,
+  TD_BOX,
   TD,
   TH,
   type RowsMode,
   type Tone,
-  apiMessage,
-  fetchRows,
+  ADMIN_CHECKS,
+  AdminRows,
 } from './admin-ui';
 
 export const SUPPORT_STATUSES: SupportStatus[] = ['OPEN', 'WAITING', 'RESOLVED', 'CLOSED'];
@@ -64,6 +66,8 @@ interface Query {
     SpinnerComponent,
     AdminBadgeComponent,
     AdminMoreComponent,
+    ...ADMIN_CHECKS,
+    AdminDeleteComponent,
   ],
   template: `
     <div class="mb-4 flex flex-wrap gap-2">
@@ -111,15 +115,17 @@ interface Query {
         }
       </app-select>
     </div>
-    @if (error(); as message) {
+    @if (rows.error(); as message) {
       <app-alert kind="error">{{ message }}</app-alert>
-    } @else if (!loaded()) {
+    } @else if (!rows.loaded()) {
       <div class="flex justify-center py-10 text-muted"><app-spinner /></div>
     } @else {
+      <app-admin-delete [sel]="sel" target="support" (changed)="reload()" />
       <div [class]="tableWrap">
         <table [class]="table" data-testid="admin-support-table">
           <thead>
             <tr>
+              <th [class]="th" class="w-10"><app-admin-select-all [sel]="sel" /></th>
               <th [class]="th">{{ 'admin.support.subject' | transloco }}</th>
               <th [class]="th">{{ 'admin.support.user' | transloco }}</th>
               <th [class]="th">{{ 'admin.videos.status' | transloco }}</th>
@@ -127,8 +133,11 @@ interface Query {
             </tr>
           </thead>
           <tbody>
-            @for (r of items(); track r.id) {
-              <tr class="hover:bg-surface-2">
+            @for (r of rows.visible(); track r.id) {
+              <tr [appAdminRow]="sel" [rowId]="r.id">
+                <td [class]="tdBox">
+                  <app-admin-check [sel]="sel" [id]="r.id" [label]="r.subject" />
+                </td>
                 <td [class]="td">
                   <a [routerLink]="[r.id]" class="block max-w-sm hover:underline">
                     <span class="font-mono text-xs text-muted">#{{ r.number }}</span>
@@ -171,7 +180,7 @@ interface Query {
               </tr>
             } @empty {
               <tr>
-                <td [class]="td" colspan="4" class="py-8 text-center text-muted">
+                <td [class]="td" colspan="5" class="py-8 text-center text-muted">
                   {{ 'admin.nothing' | transloco }}
                 </td>
               </tr>
@@ -179,7 +188,7 @@ interface Query {
           </tbody>
         </table>
       </div>
-      <app-admin-more [total]="total()" [count]="items().length" [load]="more" />
+      <app-admin-more [total]="rows.total()" [count]="rows.visible().length" [load]="more" />
     }
   `,
 })
@@ -194,24 +203,28 @@ export class AdminSupportPage {
   protected readonly status = signal<SupportStatus | ''>('');
   protected readonly topic = signal<SupportTopic | ''>('');
   protected readonly priority = signal<SupportPriority | ''>('');
-  protected readonly items = signal<AdminSupportRowDto[]>([]);
-  protected readonly total = signal(0);
-  protected readonly loaded = signal(false);
-  protected readonly error = signal<string | null>(null);
+  protected readonly rows = new AdminRows<AdminSupportRowDto>(this.t, () =>
+    this.load(this.query(), 'all'),
+  );
+  protected readonly sel = this.rows.selection;
   protected readonly tone = supportTone;
   protected readonly priorityTone = priorityTone;
+  protected readonly tdBox = TD_BOX;
   protected readonly tableWrap = TABLE_WRAP;
   protected readonly table = TABLE;
   protected readonly th = TH;
   protected readonly td = TD;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private generation = 0;
 
   constructor() {
     effect(() => {
       const query = this.query();
       untracked(() => void this.load(query, 'fresh'));
     });
+  }
+
+  protected reload(): void {
+    void this.load(this.query(), 'again');
   }
 
   /** The next rows, as the end of the table comes near. */
@@ -227,26 +240,15 @@ export class AdminSupportPage {
   }
 
   private async load(query: Query, mode: RowsMode): Promise<void> {
-    const generation = mode === 'more' ? this.generation : ++this.generation;
-    if (mode !== 'more') this.error.set(null);
-    try {
-      const page = await fetchRows(mode, this.items(), (offset, limit) =>
-        this.api.invoke(adminSupportList, {
-          q: query.q || undefined,
-          status: query.status || undefined,
-          topic: query.topic || undefined,
-          priority: query.priority || undefined,
-          offset,
-          limit,
-        }),
-      );
-      if (generation !== this.generation) return;
-      this.items.set(page.items);
-      this.total.set(page.total);
-      this.loaded.set(true);
-    } catch (e) {
-      if (mode === 'more') throw e;
-      if (generation === this.generation) this.error.set(apiMessage(e, this.t));
-    }
+    await this.rows.load(mode, (offset, limit) =>
+      this.api.invoke(adminSupportList, {
+        q: query.q || undefined,
+        status: query.status || undefined,
+        topic: query.topic || undefined,
+        priority: query.priority || undefined,
+        offset,
+        limit,
+      }),
+    );
   }
 }

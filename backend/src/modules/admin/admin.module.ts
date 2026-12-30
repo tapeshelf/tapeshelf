@@ -7,6 +7,7 @@ import { UsersModule } from '../users/users.module.js';
 import { TrashModule } from '../trash/trash.module.js';
 import { StreamingModule } from '../streaming/streaming.module.js';
 import { VideosModule } from '../videos/videos.module.js';
+import { AdminBulkService } from './admin-bulk.service.js';
 import { AdminOverviewService } from './admin-overview.service.js';
 import { AdminReportsService } from './admin-reports.service.js';
 import { AdminUsersService } from './admin-users.service.js';
@@ -38,6 +39,7 @@ import {
   ],
   providers: [
     AdminOverviewService,
+    AdminBulkService,
     AdminUsersService,
     AdminVideosService,
     AdminReportsService,

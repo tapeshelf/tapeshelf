@@ -566,6 +566,7 @@
     "originalDescription": "Описание автора",
     "editVideo": "Монтаж",
     "editVideoPro": "Монтаж · Pro",
+    "backToStack": "Назад в стопку",
     "backToShelfAnonymous": "Назад на полку",
     "originalAnonymous": "Оригинал: «{{title}}» — {{author}}"
   },

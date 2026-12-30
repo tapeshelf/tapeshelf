@@ -566,6 +566,7 @@
     "originalDescription": "Mô tả của tác giả",
     "editVideo": "Chỉnh sửa video",
     "editVideoPro": "Chỉnh sửa video · Pro",
+    "backToStack": "Quay lại chồng video",
     "backToShelfAnonymous": "Quay lại kệ",
     "originalAnonymous": "Bản gốc: “{{title}}” — {{author}}"
   },

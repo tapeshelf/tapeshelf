@@ -15,6 +15,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -604,11 +605,37 @@ export class AdminDeleteVideosDto extends AdminDeleteVideoDto {
   videoIds!: string[];
 }
 
+const DELETE_TARGETS = [
+  'users',
+  'reports',
+  'support',
+  'requests',
+  'audit',
+  'sessions',
+] as const;
+
+export class AdminDeleteRowsDto {
+  @ApiProperty({ enum: DELETE_TARGETS })
+  @IsIn(DELETE_TARGETS)
+  target!: (typeof DELETE_TARGETS)[number];
+
+  @ApiProperty({ type: [String], minItems: 1, maxItems: 100 })
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @IsUUID('all', { each: true })
+  ids!: string[];
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Required for sessions' })
+  @ValidateIf((dto: AdminDeleteRowsDto) => dto.target === 'sessions')
+  @IsUUID()
+  userId?: string;
+}
+
 export class AdminBulkResultDto {
-  @ApiProperty({ description: 'Videos done' }) done!: number;
+  @ApiProperty({ description: 'Rows processed' }) done!: number;
   @ApiProperty({
     type: [String],
-    description: 'Ids skipped (could not be done for that video)',
+    description: 'IDs skipped',
   })
   skipped!: string[];
 }

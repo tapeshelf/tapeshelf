@@ -566,6 +566,7 @@
     "originalDescription": "Beschrijving van de maker",
     "editVideo": "Video bewerken",
     "editVideoPro": "Video bewerken · Pro",
+    "backToStack": "Terug naar de stapel",
     "backToShelfAnonymous": "Terug naar de plank",
     "originalAnonymous": "Origineel: “{{title}}” van {{author}}"
   },

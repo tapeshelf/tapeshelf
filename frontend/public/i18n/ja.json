@@ -566,6 +566,7 @@
     "originalDescription": "投稿者による説明",
     "editVideo": "動画を編集",
     "editVideoPro": "動画を編集 · Pro",
+    "backToStack": "スタックに戻る",
     "backToShelfAnonymous": "棚に戻る",
     "originalAnonymous": "オリジナル：「{{title}}」（{{author}}）"
   },

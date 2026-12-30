@@ -49,11 +49,15 @@ test.describe.serial('stacks: drop onto a tile, open, name, category rules, take
     await expect(sheet.getByRole('button', { name: /^second/i })).toBeVisible();
     await page.getByTestId('stack-name').fill('Summer');
     await page.getByTestId('stack-name').press('Enter');
-    // A video opened from inside the stack: Back leads to the shelf, never into the window again.
+    // The player restores the actual stack entry. Closing it goes back one step to the shelf.
+    const stackUrl = page.url();
     await sheet.getByRole('button', { name: /^alpha/ }).click();
     await expect(page.getByRole('heading', { name: /^alpha/ })).toBeVisible();
-    await expect(page.getByTestId('video-back')).toHaveText(`Back to @${user.username}’s shelf`);
+    await expect(page.getByTestId('video-back')).toHaveText('Back to the stack');
     await page.getByTestId('video-back').click();
+    await expect(page).toHaveURL(stackUrl);
+    await expect(sheet.getByRole('button', { name: /^alpha/ })).toBeVisible();
+    await page.getByTestId('stack-close').click();
     await expect(page).toHaveURL(`/@${user.username}`);
     await expect(sheet).toHaveCount(0);
     await expect(stackTile(page, 'Summer', 2)).toBeVisible();
@@ -165,6 +169,14 @@ test.describe.serial('stacks: drop onto a tile, open, name, category rules, take
     const sheet = guest.getByTestId('stack-sheet');
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole('heading', { name: 'Summer' })).toBeVisible();
+    await expect(sheet.locator('[data-video-id]')).toHaveCount(3);
+    const stackUrl = guest.url();
+    await sheet.locator('[data-video-id]').first().click();
+    await expect(guest.getByTestId('video-back')).toHaveText('Back to the stack');
+    await guest.reload();
+    await expect(guest.getByTestId('video-back')).toHaveText('Back to the stack');
+    await guest.getByTestId('video-back').click();
+    await expect(guest).toHaveURL(stackUrl);
     await expect(sheet.locator('[data-video-id]')).toHaveCount(3);
     await guest.goBack();
     await expect(sheet).toHaveCount(0);

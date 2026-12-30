@@ -566,6 +566,7 @@
     "originalDescription": "Description de l’auteur",
     "editVideo": "Montage",
     "editVideoPro": "Montage · Pro",
+    "backToStack": "Retour à la pile",
     "backToShelfAnonymous": "Retour à l’étagère",
     "originalAnonymous": "Original : « {{title}} » de {{author}}"
   },

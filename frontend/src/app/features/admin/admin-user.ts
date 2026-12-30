@@ -35,7 +35,19 @@ import { ProgressBarComponent } from '../../shared/ui/progress/progress-bar';
 import { SpinnerComponent } from '../../shared/ui/spinner/spinner';
 import { PromptService } from '../../shared/ui/prompt/prompt-dialog';
 import { ToastService } from '../../shared/ui/toast/toast.service';
-import { AdminBadgeComponent, TABLE, TABLE_WRAP, TD, TH, apiMessage, toneOf } from './admin-ui';
+import { AdminDeleteComponent } from './admin-delete';
+import {
+  AdminSelection,
+  ADMIN_CHECKS,
+  TD_BOX,
+  AdminBadgeComponent,
+  TABLE,
+  TABLE_WRAP,
+  TD,
+  TH,
+  apiMessage,
+  toneOf,
+} from './admin-ui';
 import { AdminUserVideosComponent } from './admin-user-videos';
 import { FormsModule } from '@angular/forms';
 import { OptionComponent, SelectComponent } from '../../shared/ui/select/select';
@@ -60,6 +72,8 @@ import { profileLink } from '../../core/navigation/user-links';
     ProgressBarComponent,
     SpinnerComponent,
     AdminBadgeComponent,
+    AdminDeleteComponent,
+    ...ADMIN_CHECKS,
     AdminUserVideosComponent,
   ],
   providers: [provideIcons({ lucideArrowLeft, lucideEye })],
@@ -345,10 +359,21 @@ import { profileLink } from '../../core/navigation/user-links';
       @if (u.sessions.length === 0) {
         <p class="text-sm text-muted">{{ 'admin.nothing' | transloco }}</p>
       } @else {
+        @if (u.role !== 'ADMIN') {
+          <app-admin-delete
+            [sel]="sessions"
+            target="sessions"
+            [userId]="u.id"
+            (changed)="reloadSessions()"
+          />
+        }
         <div [class]="tableWrap">
           <table [class]="table">
             <thead>
               <tr>
+                @if (u.role !== 'ADMIN') {
+                  <th [class]="th" class="w-10"><app-admin-select-all [sel]="sessions" /></th>
+                }
                 <th [class]="th">{{ 'admin.users.device' | transloco }}</th>
                 <th [class]="th">{{ 'admin.users.ip' | transloco }}</th>
                 <th [class]="th">{{ 'admin.users.lastUsed' | transloco }}</th>
@@ -356,7 +381,16 @@ import { profileLink } from '../../core/navigation/user-links';
             </thead>
             <tbody>
               @for (s of u.sessions; track s.id) {
-                <tr>
+                <tr [appAdminRow]="sessions" [rowId]="s.id">
+                  @if (u.role !== 'ADMIN') {
+                    <td [class]="tdBox">
+                      <app-admin-check
+                        [sel]="sessions"
+                        [id]="s.id"
+                        [label]="s.userAgent ?? s.ip ?? s.id"
+                      />
+                    </td>
+                  }
                   <td [class]="td" class="max-w-md truncate text-xs">{{ s.userAgent ?? '—' }}</td>
                   <td [class]="td" class="font-mono text-xs">{{ s.ip ?? '—' }}</td>
                   <td [class]="td" class="whitespace-nowrap">
@@ -445,6 +479,15 @@ export class AdminUserPage {
     'reportsFiled',
   ] as const;
   protected readonly today = localDay(new Date());
+  protected readonly tdBox = TD_BOX;
+  protected readonly sessions = new AdminSelection(() => {
+    const u = this.u();
+    return u && u.role !== 'ADMIN' ? u.sessions.map((s) => s.id) : [];
+  });
+  protected reloadSessions(): void {
+    void this.load(this.id());
+  }
+
   protected readonly tableWrap = TABLE_WRAP;
   protected readonly table = TABLE;
   protected readonly th = TH;
@@ -453,7 +496,11 @@ export class AdminUserPage {
   constructor() {
     effect(() => {
       const id = this.id();
-      untracked(() => void this.load(id));
+      untracked(() => {
+        this.sessions.clear();
+        this.u.set(null);
+        void this.load(id);
+      });
     });
   }
 
@@ -600,7 +647,10 @@ export class AdminUserPage {
 
   private async load(id: string): Promise<void> {
     try {
-      this.u.set(await this.api.invoke(adminUsersDetail, { id }));
+      const u = await this.api.invoke(adminUsersDetail, { id });
+      if (id !== this.id()) return;
+      this.u.set(u);
+      this.sessions.prune();
       this.error.set(null);
     } catch (e) {
       this.error.set(apiMessage(e, this.t));

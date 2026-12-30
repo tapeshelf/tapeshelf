@@ -136,7 +136,18 @@ export class AccountsService {
     await this.prisma.$transaction(
       async (tx) => {
         const user = await this.lock(tx, userId);
-        if (user.status === 'DELETED') return;
+        // Recheck under the row lock: a target may have been promoted since selection.
+        if (actorId !== userId && user.role === 'ADMIN')
+          throw new AppException(
+            HttpStatus.CONFLICT,
+            'adminTarget',
+            'errors.admin.adminTarget',
+          );
+        if (user.status === 'GUEST' && actorId !== userId) throw gone();
+        if (user.status === 'DELETED') {
+          if (actorId !== userId) throw gone();
+          return;
+        }
         media = [user.avatarKey, user.coverKey].filter((k): k is string => !!k);
 
         const closed = await this.exchange.onUserUnavailable(tx, userId);

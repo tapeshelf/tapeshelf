@@ -11,6 +11,7 @@ import {
   type UserStatus,
   adminUsersList,
 } from '../../api';
+import { AdminDeleteComponent } from './admin-delete';
 import { AppDatePipe } from '../../shared/pipes/app-date.pipe';
 import { SiteConfig } from '../../core/site/site-config';
 import { BytesPipe } from '../../shared/pipes/bytes.pipe';
@@ -23,12 +24,13 @@ import {
   AdminMoreComponent,
   TABLE,
   TABLE_WRAP,
+  TD_BOX,
   TD,
   TH,
-  apiMessage,
   toneOf,
   type RowsMode,
-  fetchRows,
+  ADMIN_CHECKS,
+  AdminRows,
 } from './admin-ui';
 import { FormsModule } from '@angular/forms';
 import { OptionComponent, SelectComponent } from '../../shared/ui/select/select';
@@ -58,6 +60,8 @@ interface Filters {
     SpinnerComponent,
     AdminBadgeComponent,
     AdminMoreComponent,
+    ...ADMIN_CHECKS,
+    AdminDeleteComponent,
   ],
   template: `
     <div class="mb-4 flex flex-wrap gap-2">
@@ -117,15 +121,17 @@ interface Filters {
       </app-select>
     </div>
 
-    @if (error(); as message) {
+    @if (rows.error(); as message) {
       <app-alert kind="error">{{ message }}</app-alert>
-    } @else if (!loaded()) {
+    } @else if (!rows.loaded()) {
       <div class="flex justify-center py-10 text-muted"><app-spinner /></div>
     } @else {
+      <app-admin-delete [sel]="sel" target="users" (changed)="reload()" />
       <div [class]="tableWrap">
         <table [class]="table" data-testid="admin-users">
           <thead>
             <tr>
+              <th [class]="th" class="w-10"><app-admin-select-all [sel]="sel" /></th>
               <th [class]="th">{{ 'admin.users.user' | transloco }}</th>
               <th [class]="th">{{ 'admin.users.email' | transloco }}</th>
               <th [class]="th">{{ 'admin.users.access' | transloco }}</th>
@@ -136,8 +142,11 @@ interface Filters {
             </tr>
           </thead>
           <tbody>
-            @for (u of items(); track u.id) {
-              <tr class="hover:bg-surface-2">
+            @for (u of rows.visible(); track u.id) {
+              <tr [appAdminRow]="sel" [rowId]="u.id">
+                <td [class]="tdBox">
+                  <app-admin-check [sel]="sel" [id]="u.id" [label]="u.username" />
+                </td>
                 <td [class]="td">
                   <a [routerLink]="[u.id]" class="flex items-center gap-2.5">
                     <app-avatar
@@ -191,7 +200,7 @@ interface Filters {
               </tr>
             } @empty {
               <tr>
-                <td [class]="td" colspan="7" class="py-8 text-center text-muted">
+                <td [class]="td" colspan="8" class="py-8 text-center text-muted">
                   {{ 'admin.nothing' | transloco }}
                 </td>
               </tr>
@@ -199,7 +208,7 @@ interface Filters {
           </tbody>
         </table>
       </div>
-      <app-admin-more [total]="total()" [count]="items().length" [load]="more" />
+      <app-admin-more [total]="rows.total()" [count]="rows.visible().length" [load]="more" />
     }
   `,
 })
@@ -218,11 +227,14 @@ export class AdminUsersPage {
     tier: '',
     sort: 'created',
   });
-  protected readonly items = signal<AdminUserRowDto[]>([]);
-  protected readonly total = signal(0);
-  protected readonly loaded = signal(false);
-  protected readonly error = signal<string | null>(null);
+  protected readonly rows = new AdminRows<AdminUserRowDto>(
+    this.t,
+    () => this.load(this.filters(), 'all'),
+    (u) => u.role !== 'ADMIN' && u.status !== 'DELETED' && u.status !== 'GUEST',
+  );
+  protected readonly sel = this.rows.selection;
   protected readonly tone = toneOf;
+  protected readonly tdBox = TD_BOX;
   protected readonly tableWrap = TABLE_WRAP;
   protected readonly table = TABLE;
   protected readonly th = TH;
@@ -234,6 +246,10 @@ export class AdminUsersPage {
       const f = this.filters();
       untracked(() => void this.load(f, 'fresh'));
     });
+  }
+
+  protected reload(): void {
+    void this.load(this.filters(), 'again');
   }
 
   /** The next rows, as the end of the table comes near. */
@@ -249,26 +265,16 @@ export class AdminUsersPage {
   }
 
   private async load(f: Filters, mode: RowsMode): Promise<void> {
-    if (mode !== 'more') this.error.set(null);
-    try {
-      const page = await fetchRows(mode, this.items(), (offset, limit) =>
-        this.api.invoke(adminUsersList, {
-          q: f.q || undefined,
-          status: f.status || undefined,
-          role: f.role || undefined,
-          tier: f.tier || undefined,
-          sort: f.sort,
-          offset,
-          limit,
-        }),
-      );
-      if (f !== this.filters()) return;
-      this.items.set(page.items);
-      this.total.set(page.total);
-      this.loaded.set(true);
-    } catch (e) {
-      if (mode === 'more') throw e;
-      if (f === this.filters()) this.error.set(apiMessage(e, this.t));
-    }
+    await this.rows.load(mode, (offset, limit) =>
+      this.api.invoke(adminUsersList, {
+        q: f.q || undefined,
+        status: f.status || undefined,
+        role: f.role || undefined,
+        tier: f.tier || undefined,
+        sort: f.sort,
+        offset,
+        limit,
+      }),
+    );
   }
 }

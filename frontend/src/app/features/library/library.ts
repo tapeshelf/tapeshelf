@@ -2112,7 +2112,9 @@ export class LibraryComponent implements OnDestroy {
       sheet: item.video.contactSheetUrl,
       playable: true,
     });
-    void this.router.navigate(videoLink(item.video.code), { state: videoState(this.username()) });
+    void this.router.navigate(videoLink(item.video.code), {
+      state: videoState(this.username(), !!this.store.openStackId()),
+    });
   }
 
   protected ownName(item: CollectionItemDto): void {

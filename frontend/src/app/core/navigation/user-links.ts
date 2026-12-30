@@ -59,10 +59,11 @@ export function videoLink(code: string): string[] {
  */
 export interface VideoNavState {
   holder?: string;
+  fromStack?: boolean;
 }
 
-export function videoState(holder: string | null | undefined): VideoNavState {
-  return holder ? { holder } : {};
+export function videoState(holder: string | null | undefined, fromStack = false): VideoNavState {
+  return holder ? { holder, ...(fromStack ? { fromStack: true } : {}) } : {};
 }
 
 export function holderOf(state: unknown): string | null {

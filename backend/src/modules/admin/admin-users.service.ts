@@ -148,7 +148,13 @@ export class AdminUsersService {
       this.prisma.session.findMany({
         where: { userId: id, revokedAt: null, expiresAt: { gt: now } },
         orderBy: { lastUsedAt: 'desc' },
-        take: 20,
+        select: {
+          id: true,
+          userAgent: true,
+          ip: true,
+          lastUsedAt: true,
+          createdAt: true,
+        },
       }),
       this.reports.list({ userId: id, limit: 10 }),
       this.plans.limitsForUser({ role: u.role, tier: effectiveTier(u) }),
