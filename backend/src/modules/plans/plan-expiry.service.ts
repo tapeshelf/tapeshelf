@@ -129,7 +129,11 @@ export class PlanExpiryService {
           status: 'ACTIVE',
           // A subscription that renews by itself does not end: no reminders.
           subscriptions: {
-            none: { status: { in: ['ACTIVE', 'TRIALING'] }, endsAt: null },
+            none: {
+              ...this.plans.subscriptionFilter,
+              status: { in: ['ACTIVE', 'TRIALING'] },
+              endsAt: null,
+            },
           },
           ...(after ? { id: { gt: after } } : {}),
         },

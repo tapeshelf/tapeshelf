@@ -345,6 +345,30 @@ describe('billing (e2e)', () => {
     expect(await prisma.subscription.count({ where: { id: 'sub_2' } })).toBe(0);
   });
 
+  it('a subscription from another catalog cannot renew access or open a portal', async () => {
+    await prisma.subscription.create({
+      data: {
+        id: 'sub_sandbox',
+        userId: annId,
+        customerId: 'ctm_sandbox',
+        priceId: 'pri_sandbox',
+        interval: 'year',
+        status: 'ACTIVE',
+        periodEndsAt: at(365),
+        eventAt: new Date(),
+      },
+    });
+    expect((await me()).plan.subscription).toBeNull();
+    await ann.post('/api/billing/portal').expect(404);
+    await webhook('subscription.created', sub()).expect(200);
+    expect((await me()).plan.subscription.customerId).toBe('ctm_1');
+    await webhook('subscription.canceled', sub({ status: 'canceled' })).expect(
+      200,
+    );
+    expect((await me()).plan.tier).toBe('BASIC');
+    expect(await prisma.subscription.count()).toBe(2);
+  });
+
   it('opens the customer portal for the subscriber, with deep links', async () => {
     const none = await ann.post('/api/billing/portal').expect(404);
     expect(none.body.code).toBe('noSubscription');

@@ -33,7 +33,6 @@ import { latest, mirrorOf, proUntil, renews } from './subscription-access.js';
 
 type Tx = Prisma.TransactionClient;
 
-const PRICES_CACHE = 'billing:prices';
 const PRICES_TTL_SEC = 3600;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -87,7 +86,7 @@ export class BillingService {
   async portal(user: RequestUser): Promise<BillingPortalDto> {
     if (!this.plans.hasTiers) throw disabled();
     const sub = await this.prisma.subscription.findFirst({
-      where: { userId: user.id },
+      where: { userId: user.id, ...this.plans.subscriptionFilter },
       orderBy: { updatedAt: 'desc' },
     });
     if (!sub)
@@ -135,7 +134,11 @@ export class BillingService {
   async subscriptionOf(userId: string): Promise<PlanSubscriptionDto | null> {
     if (!this.plans.hasTiers) return null;
     const sub = await this.prisma.subscription.findFirst({
-      where: { userId, status: { not: 'CANCELED' } },
+      where: {
+        userId,
+        ...this.plans.subscriptionFilter,
+        status: { not: 'CANCELED' },
+      },
       orderBy: { updatedAt: 'desc' },
     });
     if (!sub) return null;
@@ -210,7 +213,11 @@ export class BillingService {
   async onAccountDeleted(tx: OutboxWriter & Tx, userId: string): Promise<void> {
     if (!this.plans.hasTiers) return;
     const live = await tx.subscription.findMany({
-      where: { userId, status: { not: 'CANCELED' } },
+      where: {
+        userId,
+        ...this.plans.subscriptionFilter,
+        status: { not: 'CANCELED' },
+      },
       select: { id: true },
     });
     for (const s of live)
@@ -225,7 +232,12 @@ export class BillingService {
   async onAccountBanned(tx: OutboxWriter & Tx, userId: string): Promise<void> {
     if (!this.plans.hasTiers) return;
     const live = await tx.subscription.findMany({
-      where: { userId, status: { not: 'CANCELED' }, endsAt: null },
+      where: {
+        userId,
+        ...this.plans.subscriptionFilter,
+        status: { not: 'CANCELED' },
+        endsAt: null,
+      },
       select: { id: true },
     });
     for (const s of live) {
@@ -247,7 +259,12 @@ export class BillingService {
   ): Promise<void> {
     if (!this.plans.hasTiers) return;
     const marked = await tx.subscription.findMany({
-      where: { userId, cancelledForBan: true, status: { not: 'CANCELED' } },
+      where: {
+        userId,
+        ...this.plans.subscriptionFilter,
+        cancelledForBan: true,
+        status: { not: 'CANCELED' },
+      },
       select: { id: true },
     });
     for (const s of marked) {
@@ -267,6 +284,7 @@ export class BillingService {
     subscriptionId: string,
     when: 'now' | 'periodEnd',
   ): Promise<void> {
+    if (!(await this.ownsSubscription(subscriptionId))) return;
     const sub = await this.paddle.getSubscription(subscriptionId);
     if (sub.status === 'canceled') return;
     if (when === 'periodEnd' && sub.scheduled_change?.action === 'cancel')
@@ -283,6 +301,7 @@ export class BillingService {
 
   /** Outbox `billing.keep`: the scheduled cancel is dropped, the subscription renews again. */
   async keep(subscriptionId: string): Promise<void> {
+    if (!(await this.ownsSubscription(subscriptionId))) return;
     const sub = await this.paddle.getSubscription(subscriptionId);
     if (sub.status === 'canceled' || sub.scheduled_change?.action !== 'cancel')
       return;
@@ -290,18 +309,27 @@ export class BillingService {
     this.logger.log(`Subscription ${subscriptionId} renews again (unbanned)`);
   }
 
+  // A queued job may outlive a change of Paddle account.
+  private async ownsSubscription(id: string): Promise<boolean> {
+    return !!(await this.prisma.subscription.findFirst({
+      where: { id, ...this.plans.subscriptionFilter },
+      select: { id: true },
+    }));
+  }
+
   private async prices(): Promise<[BillingPriceDto, BillingPriceDto]> {
-    const cached = await this.redis.get(PRICES_CACHE).catch(() => null);
+    // Redis survives a deploy. Never pair a new checkout token with the old catalog.
+    const env = this.config.get('PADDLE_ENV', { infer: true });
+    const monthId = this.config.get('PADDLE_PRICE_MONTH', { infer: true })!;
+    const yearId = this.config.get('PADDLE_PRICE_YEAR', { infer: true })!;
+    const key = `billing:prices:${env}:${monthId}:${yearId}`;
+    const cached = await this.redis.get(key).catch(() => null);
     if (cached) return JSON.parse(cached) as [BillingPriceDto, BillingPriceDto];
     let prices: [BillingPriceDto, BillingPriceDto];
     try {
       const [month, year] = await Promise.all([
-        this.paddle.getPrice(
-          this.config.get('PADDLE_PRICE_MONTH', { infer: true })!,
-        ),
-        this.paddle.getPrice(
-          this.config.get('PADDLE_PRICE_YEAR', { infer: true })!,
-        ),
+        this.paddle.getPrice(monthId),
+        this.paddle.getPrice(yearId),
       ]);
       prices = [priceDto(month, 'month'), priceDto(year, 'year')];
     } catch (err) {
@@ -309,7 +337,7 @@ export class BillingService {
       throw unavailable();
     }
     await this.redis
-      .set(PRICES_CACHE, JSON.stringify(prices), 'EX', PRICES_TTL_SEC)
+      .set(key, JSON.stringify(prices), 'EX', PRICES_TTL_SEC)
       .catch(() => undefined);
     return prices;
   }
@@ -383,7 +411,9 @@ export class BillingService {
           tierReminder: true,
         },
       }),
-      tx.subscription.findMany({ where: { userId } }),
+      tx.subscription.findMany({
+        where: { userId, ...this.plans.subscriptionFilter },
+      }),
       this.settings.get('paymentGraceDays'),
     ]);
     if (user.status === 'DELETED') return;

@@ -35,7 +35,7 @@ export class BillingController {
 
   @Get()
   @Public()
-  @Header('Cache-Control', 'public, max-age=300')
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Pro prices and the Paddle.js settings' })
   @ApiOkResponse({ type: BillingConfigDto })
   checkoutConfig(): Promise<BillingConfigDto> {

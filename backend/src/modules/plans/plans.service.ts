@@ -21,12 +21,26 @@ import type { Edition, PlansDto } from './plans.dto.js';
 @Injectable()
 export class PlansService {
   readonly edition: Edition;
+  /** Only this Paddle account's Pro prices, even when sandbox rows share the database. */
+  readonly subscriptionFilter: { priceId: { in: string[] } };
 
   constructor(
     private readonly settings: SettingsService,
     config: ConfigService<Env, true>,
   ) {
     this.edition = config.get('EDITION', { infer: true });
+    const legacy = config.get('PADDLE_LEGACY_PRICE_IDS', { infer: true });
+    this.subscriptionFilter = {
+      priceId: {
+        in: this.hasTiers
+          ? [
+              config.get('PADDLE_PRICE_MONTH', { infer: true })!,
+              config.get('PADDLE_PRICE_YEAR', { infer: true })!,
+              ...(legacy?.split(',') ?? []),
+            ]
+          : [],
+      },
+    };
   }
 
   /** Whether accounts have tiers here: Free/Pro, their end dates, reminders and payment. */

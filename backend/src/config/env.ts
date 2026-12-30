@@ -47,6 +47,10 @@ export const envSchema = z.object({
   PADDLE_WEBHOOK_SECRET: optional(z.string().min(1)),
   PADDLE_PRICE_MONTH: optional(z.string().regex(/^pri_/, 'a Paddle price id')),
   PADDLE_PRICE_YEAR: optional(z.string().regex(/^pri_/, 'a Paddle price id')),
+  /** Older Pro prices for this same account, if the catalog changes. */
+  PADDLE_LEGACY_PRICE_IDS: optional(
+    z.string().regex(/^pri_[a-z0-9_]+(,pri_[a-z0-9_]+)*$/i),
+  ),
   /** API base; by default the one of PADDLE_ENV (tests point it at a local stub). */
   PADDLE_API_URL: optional(z.url()),
   /**
@@ -185,6 +189,12 @@ export function billingProblems(env: Env): string[] {
     return [`EDITION=cloud needs ${missing.join(', ')} (Paddle)`];
   const sandbox = env.PADDLE_ENV === 'sandbox';
   const problems: string[] = [];
+  if (
+    !sandbox &&
+    env.PADDLE_API_URL &&
+    env.PADDLE_API_URL !== 'https://api.paddle.com'
+  )
+    problems.push('PADDLE_API_URL: leave unset for live Paddle');
   if (!env.PADDLE_API_KEY!.startsWith(sandbox ? 'pdl_sdbx_' : 'pdl_live_'))
     problems.push(`PADDLE_API_KEY: not a ${env.PADDLE_ENV} key`);
   if (!env.PADDLE_CLIENT_TOKEN!.startsWith(sandbox ? 'test_' : 'live_'))

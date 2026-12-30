@@ -120,6 +120,19 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...cloud, PADDLE_PRICE_YEAR: 'year' })).toThrow(
       /PADDLE_PRICE_YEAR: a Paddle price id/,
     );
+    const live = {
+      ...cloud,
+      PADDLE_ENV: 'production',
+      PADDLE_API_KEY: 'pdl_live_apikey_x',
+      PADDLE_CLIENT_TOKEN: 'live_x',
+    };
+    expect(validateEnv(live).PADDLE_ENV).toBe('production');
+    expect(() =>
+      validateEnv({
+        ...live,
+        PADDLE_API_URL: 'https://sandbox-api.paddle.com',
+      }),
+    ).toThrow(/PADDLE_API_URL/);
   });
 
   it('the demo erases its data daily: never on the cloud', () => {
