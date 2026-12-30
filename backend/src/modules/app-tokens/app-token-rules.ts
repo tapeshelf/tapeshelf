@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import type { PrismaService } from '../../infra/prisma/prisma.service.js';
 
 /**
  * Connected apps: the browser extension gets a token by the OAuth authorization-code flow
@@ -69,5 +70,37 @@ export function pkceMatches(verifier: string, challenge: string): boolean {
 export function startOfUtcDay(now = new Date()): Date {
   return new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+}
+
+// Public clients are registered here only. No user-supplied scopes or callbacks.
+const clients = new Map([
+  [
+    'extension',
+    {
+      label: 'TapeShelf Extension',
+      redirect: isExtensionRedirect,
+      scopes: ['profile:read', 'categories:read', 'videos:upload'],
+    },
+  ],
+]);
+export const clientGrant = (id: string) => clients.get(id);
+export async function permittedClient(
+  id: string,
+  user: { id: string; role: string },
+  db: Pick<PrismaService, 'siteSetting'>,
+): Promise<boolean> {
+  if (id === 'extension') return true;
+  return false;
+}
+export function acceptsScopes(
+  clientId: string,
+  granted: string[],
+  required: string[],
+) {
+  const client = clientGrant(clientId);
+  return (
+    !!client &&
+    required.every((s) => client.scopes.includes(s) && granted.includes(s))
   );
 }

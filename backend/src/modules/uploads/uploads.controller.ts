@@ -38,7 +38,7 @@ import { RateLimit } from '../../common/rate-limits.js';
 @ApiTags('uploads')
 @ApiCookieAuth()
 @ApiBearerAuth()
-@AppTokenAccess()
+@AppTokenAccess('videos:upload')
 @Controller('uploads')
 export class UploadsController {
   constructor(private readonly uploads: UploadsService) {}

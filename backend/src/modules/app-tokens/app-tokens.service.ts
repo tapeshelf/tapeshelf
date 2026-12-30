@@ -13,7 +13,8 @@ import {
   CODE_TTL_SEC,
   MAX_APP_TOKENS,
   hashAppToken,
-  isExtensionRedirect,
+  clientGrant,
+  permittedClient,
   newAppToken,
   newCode,
   pkceMatches,
@@ -30,6 +31,7 @@ import type {
 } from './app-tokens.dto.js';
 
 interface PendingCode {
+  clientId?: string;
   userId: string;
   challenge: string;
   name: string;
@@ -56,7 +58,15 @@ export class AppTokensService {
     user: RequestUser,
     dto: ConnectAppDto,
   ): Promise<ConnectAppResultDto> {
-    if (!isExtensionRedirect(dto.redirectUri))
+    const clientId = dto.clientId ?? 'extension';
+    const grant = clientGrant(clientId);
+    if (
+      !grant ||
+      !grant.redirect(dto.redirectUri) ||
+      !(await permittedClient(clientId, user, this.prisma)) ||
+      user.adminLocked ||
+      user.viewAsBy
+    )
       throw new AppException(
         HttpStatus.BAD_REQUEST,
         'appRedirectInvalid',
@@ -66,7 +76,8 @@ export class AppTokensService {
     const pending: PendingCode = {
       userId: user.id,
       challenge: dto.codeChallenge,
-      name: dto.name,
+      clientId,
+      name: clientId === 'extension' ? dto.name : grant.label,
       redirectUri: dto.redirectUri,
     };
     await this.redis.set(
@@ -99,6 +110,7 @@ export class AppTokensService {
       where: { id: pending.userId },
       select: {
         id: true,
+        role: true,
         status: true,
         username: true,
         displayName: true,
@@ -111,19 +123,33 @@ export class AppTokensService {
         'appCodeInvalid',
         'errors.appTokens.code',
       );
+    const clientId = pending.clientId ?? 'extension';
+    const grant = clientGrant(clientId);
+    if (
+      !grant ||
+      !grant.redirect(pending.redirectUri) ||
+      !(await permittedClient(clientId, user, this.prisma))
+    )
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'appTokenScope',
+        'errors.appTokens.scope',
+      );
     const token = newAppToken();
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${user.id}))`;
       await tx.appToken.create({
         data: {
           userId: user.id,
+          clientId,
+          scopes: [...grant.scopes],
           name: pending.name,
           tokenHash: hashAppToken(token),
         },
       });
       // Past the cap, the connection unused the longest goes.
       const live = await tx.appToken.findMany({
-        where: { userId: user.id, revokedAt: null },
+        where: { userId: user.id, clientId, revokedAt: null },
         orderBy: [
           { lastUsedAt: { sort: 'desc', nulls: 'last' } },
           { createdAt: 'desc' },
@@ -147,6 +173,8 @@ export class AppTokensService {
     });
     return rows.map((t) => ({
       id: t.id,
+      clientId: t.clientId,
+      scopes: t.scopes,
       name: t.name,
       createdAt: t.createdAt.toISOString(),
       lastUsedAt: t.lastUsedAt?.toISOString() ?? null,

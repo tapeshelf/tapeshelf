@@ -14,6 +14,8 @@ import {
   TokenService,
 } from '../../modules/auth/token.service.js';
 import {
+  acceptsScopes,
+  permittedClient,
   hashAppToken,
   readBearer,
 } from '../../modules/app-tokens/app-token-rules.js';
@@ -60,7 +62,7 @@ export class JwtAuthGuard implements CanActivate {
     // A connected app signs in with its token, and only where the route takes one.
     const bearer = req.user ? null : readBearer(req.headers.authorization);
     if (bearer) {
-      const allowed = this.reflector.getAllAndOverride<boolean>(
+      const allowed = this.reflector.getAllAndOverride<string[]>(
         APP_TOKEN_ACCESS,
         [ctx.getHandler(), ctx.getClass()],
       );
@@ -70,7 +72,7 @@ export class JwtAuthGuard implements CanActivate {
           'appTokenScope',
           'errors.appTokens.scope',
         );
-      await this.attachAppToken(req, bearer);
+      await this.attachAppToken(req, bearer, allowed);
     }
     const viewAs = req.headers[VIEW_AS_HEADER];
     if (typeof viewAs === 'string' && req.user?.role === 'ADMIN')
@@ -158,13 +160,19 @@ export class JwtAuthGuard implements CanActivate {
    * A connected app's token: its user, never with admin powers. A token that is unknown,
    * revoked or whose account is gone answers appTokenInvalid, so the extension asks to connect again.
    */
-  private async attachAppToken(req: AppRequest, raw: string): Promise<void> {
+  private async attachAppToken(
+    req: AppRequest,
+    raw: string,
+    required: string[],
+  ): Promise<void> {
     const found = await this.prisma.appToken.findUnique({
       where: { tokenHash: hashAppToken(raw) },
       select: {
         id: true,
         revokedAt: true,
         lastUsedAt: true,
+        clientId: true,
+        scopes: true,
         user: {
           select: {
             id: true,
@@ -185,6 +193,15 @@ export class JwtAuthGuard implements CanActivate {
         'errors.appTokens.invalid',
       );
     const user = found.user;
+    if (
+      !(await permittedClient(found.clientId, user, this.prisma)) ||
+      !acceptsScopes(found.clientId, found.scopes, required)
+    )
+      throw new AppException(
+        HttpStatus.FORBIDDEN,
+        'appTokenScope',
+        'errors.appTokens.scope',
+      );
     if (user.status === 'BANNED')
       throw new AppException(
         HttpStatus.FORBIDDEN,
@@ -211,6 +228,8 @@ export class JwtAuthGuard implements CanActivate {
       emailVerified: user.emailVerifiedAt !== null,
       sessionId: '',
       appTokenId: found.id,
+      appClient: found.clientId,
+      appScopes: found.scopes,
       // No admin powers through a token, but an admin's account keeps an admin's limits.
       ...(user.role === 'ADMIN' ? { adminAccount: true as const } : {}),
     };

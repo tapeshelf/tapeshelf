@@ -29,6 +29,8 @@ export interface RequestUser {
    * @AppTokenAccess() take it, CSRF does not apply (no cookies), and there is no admin role.
    */
   appTokenId?: string;
+  appClient?: string;
+  appScopes?: string[];
   /**
    * An admin's account signed in where it has no admin powers — a connected app's token:
    * `role` stays USER, but its limits are still an admin's (no storage quota, no daily limit).

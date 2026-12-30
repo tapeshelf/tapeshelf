@@ -147,7 +147,11 @@ import { TwoFactorSettingsComponent } from './two-factor/two-factor-settings';
             >
               <div class="min-w-0">
                 <p class="truncate">
-                  {{ 'settings.security.appName' | transloco: { name: a.name } }}
+                  @if (a.clientId !== 'extension') {
+                    {{ a.name + ' · ' + a.scopes.join(' · ') }}
+                  } @else {
+                    {{ 'settings.security.appName' | transloco: { name: a.name } }}
+                  }
                 </p>
                 <p class="text-xs text-muted">
                   {{ 'settings.security.appConnected' | transloco }}

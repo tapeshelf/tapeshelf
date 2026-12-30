@@ -14414,10 +14414,15 @@
       "ConnectAppDto": {
         "type": "object",
         "properties": {
+          "clientId": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Registered client identifier"
+          },
           "redirectUri": {
             "type": "string",
             "maxLength": 200,
-            "description": "chrome.identity.getRedirectURL() of the extension"
+            "description": "Registered redirect of the connected client"
           },
           "codeChallenge": {
             "type": "string",
@@ -14518,6 +14523,15 @@
       "AppTokenDto": {
         "type": "object",
         "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "id": {
             "type": "string"
           },
@@ -14535,6 +14549,8 @@
           }
         },
         "required": [
+          "clientId",
+          "scopes",
           "id",
           "name",
           "createdAt",

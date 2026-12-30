@@ -1,14 +1,26 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsString, Length, Matches, MaxLength } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 
 import { trimText } from '../../common/validation/text.js';
 import { NAME_MAX } from './app-token-rules.js';
 
 /** "Connect" in the sign-in window: the user, signed in, allows the extension. */
 export class ConnectAppDto {
+  @ApiPropertyOptional({ description: 'Registered client identifier' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  clientId?: string;
+
   @ApiProperty({
-    description: 'chrome.identity.getRedirectURL() of the extension',
+    description: 'Registered redirect of the connected client',
   })
   @IsString()
   @MaxLength(200)
@@ -59,6 +71,8 @@ export class AppTokenIssuedDto {
 }
 
 export class AppTokenDto {
+  @ApiProperty() clientId!: string;
+  @ApiProperty({ type: [String] }) scopes!: string[];
   @ApiProperty() id!: string;
   @ApiProperty() name!: string;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;

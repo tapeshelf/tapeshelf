@@ -309,6 +309,8 @@ model AppToken {
   userId     String    @db.Uuid
   /// What the person sees in "Connected apps": the browser and system it was connected from.
   name       String
+  clientId   String    @default("extension")
+  scopes     String[]  @default(["profile:read", "categories:read", "videos:upload"])
   tokenHash  String    @unique
   createdAt  DateTime  @default(now())
   /// Written at most once an hour.

@@ -114,15 +114,15 @@ export class AdminOverviewService {
     const since = new Date(Date.now() - WEEK_MS);
     const [row] = await this.prisma.$queryRaw<ExtensionFunnelDto[]>`
       SELECT
-        (SELECT count(*)::int FROM "AppToken" t WHERE t."createdAt" > ${since}) AS connections,
+        (SELECT count(*)::int FROM "AppToken" t WHERE t."clientId" = 'extension' AND t."createdAt" > ${since}) AS connections,
         (SELECT count(DISTINCT u.id)::int FROM "User" u JOIN "AppToken" t ON t."userId" = u.id
           WHERE u."createdAt" > ${since} AND u.status <> 'GUEST'
-            AND t."createdAt" <= u."createdAt" + interval '1 day') AS signups,
+            AND t."clientId" = 'extension' AND t."createdAt" <= u."createdAt" + interval '1 day') AS signups,
         (SELECT count(*)::int FROM "UploadSession" s
           WHERE s."appTokenId" IS NOT NULL AND s.status = 'COMPLETED'
             AND s."updatedAt" > ${since}) AS "shelfSaves",
         (SELECT count(DISTINCT t."userId")::int FROM "AppToken" t
-          WHERE t."revokedAt" IS NULL) AS connected`;
+          WHERE t."clientId" = 'extension' AND t."revokedAt" IS NULL) AS connected`;
     return row ?? { connections: 0, signups: 0, shelfSaves: 0, connected: 0 };
   }
 

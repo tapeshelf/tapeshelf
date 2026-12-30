@@ -100,7 +100,7 @@ export class AppTokensController {
   }
 
   @Get('extension/context')
-  @AppTokenAccess()
+  @AppTokenAccess('profile:read', 'categories:read', 'videos:upload')
   @ApiBearerAuth()
   @ApiOperation({
     summary:

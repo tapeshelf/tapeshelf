@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { TranslocoPipe } from '@jsverse/transloco';
+import { TranslocoService, TranslocoPipe } from '@jsverse/transloco';
 import { map } from 'rxjs';
 
 import { Api, appTokensConnect } from '../../api';
@@ -29,14 +29,14 @@ const EXTENSION_REDIRECT =
   selector: 'app-connect-extension',
   imports: [RouterLink, TranslocoPipe, AuthLayoutComponent, AlertComponent, ButtonDirective],
   template: `
-    <app-auth-layout [title]="'connect.title' | transloco">
+    <app-auth-layout [title]="clientId ? label : ('connect.title' | transloco)">
       @if (!request()) {
         <app-alert kind="error" data-testid="connect-invalid">{{
-          'connect.invalid' | transloco
+          clientId ? label + ' · Invalid link' : ('connect.invalid' | transloco)
         }}</app-alert>
       } @else if (done()) {
         <app-alert kind="success" data-testid="connect-done">{{
-          'connect.done' | transloco
+          clientId ? label + ' …' : ('connect.done' | transloco)
         }}</app-alert>
       } @else {
         @if (auth.user(); as user) {
@@ -56,7 +56,9 @@ const EXTENSION_REDIRECT =
             </div>
           </div>
         }
-        <p class="mb-6 text-sm text-muted">{{ 'connect.lead' | transloco }}</p>
+        <p class="mb-6 text-sm text-muted">
+          {{ clientId ? consent : ('connect.lead' | transloco) }}
+        </p>
         @if (error(); as message) {
           <app-alert kind="error" class="mb-4">{{ message }}</app-alert>
         }
@@ -74,19 +76,32 @@ const EXTENSION_REDIRECT =
             {{ 'common.cancel' | transloco }}
           </button>
         </div>
-        <p class="mt-6 text-xs leading-relaxed text-muted" data-testid="connect-terms">
-          {{ 'connect.terms' | transloco }}
-          <a routerLink="/terms" target="_blank" class="underline underline-offset-2">{{
-            'connect.termsLink' | transloco
-          }}</a>
-        </p>
+        @if (!clientId) {
+          <p class="mt-6 text-xs leading-relaxed text-muted" data-testid="connect-terms">
+            {{ 'connect.terms' | transloco }}
+            <a routerLink="/terms" target="_blank" class="underline underline-offset-2">{{
+              'connect.termsLink' | transloco
+            }}</a>
+          </p>
+        }
       }
     </app-auth-layout>
   `,
 })
 export class ConnectExtensionPage {
+  private readonly registration = inject(ActivatedRoute).snapshot.data;
+  protected readonly clientId: string | undefined = this.registration['clientId'];
+  protected readonly label: string = this.registration['label'] ?? '';
+  protected readonly consent: string =
+    this.registration['consent']?.[inject(TranslocoService).getActiveLang()] ??
+    this.registration['consent']?.en ??
+    '';
   private readonly api = inject(Api);
   protected readonly auth = inject(AuthStore);
+
+  private validRedirect(redirectUri: string): boolean {
+    return EXTENSION_REDIRECT.test(redirectUri);
+  }
 
   /** The extension's request from the address, or null when it is not one. */
   protected readonly request = toSignal(
@@ -95,7 +110,7 @@ export class ConnectExtensionPage {
         const redirectUri = q.get('redirect_uri') ?? '';
         const state = q.get('state') ?? '';
         const codeChallenge = q.get('code_challenge') ?? '';
-        return EXTENSION_REDIRECT.test(redirectUri) &&
+        return this.validRedirect(redirectUri) &&
           /^[A-Za-z0-9_-]{43}$/.test(codeChallenge) &&
           state.length >= 8 &&
           state.length <= 200
@@ -117,7 +132,11 @@ export class ConnectExtensionPage {
     this.error.set(null);
     try {
       const { redirectTo } = await this.api.invoke(appTokensConnect, {
-        body: { ...req, name: this.name() },
+        body: {
+          ...req,
+          ...(this.clientId ? { clientId: this.clientId } : {}),
+          name: this.name(),
+        },
       });
       this.done.set(true);
       // The browser catches the extension's address and closes the window with the code.
